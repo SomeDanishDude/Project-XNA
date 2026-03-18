@@ -17,7 +17,7 @@ namespace Project_XNA
             Position = position;
             // Random-ish upward pop using position as seed
             float angle = (position.X * 7 + position.Y * 13) % 3f - 1.5f;
-            Velocity = new Vector2(angle, -4f);
+            Velocity = new Vector2(angle * 0.5f, -2f);
             Lifetime = 0f;
             Collected = false;
             Despawned = false;
@@ -28,8 +28,8 @@ namespace Project_XNA
             Lifetime += deltaTime;
 
             // Gravity
-            Velocity.Y += 0.25f;
-            if (Velocity.Y > 8f) Velocity.Y = 8f;
+            Velocity.Y += 0.125f;
+            if (Velocity.Y > 4f) Velocity.Y = 4f;
 
             Position += Velocity;
 
@@ -43,18 +43,18 @@ namespace Project_XNA
                 Vector2 playerCenter = new Vector2(playerBounds.Center.X, playerBounds.Center.Y);
                 float dist = Vector2.Distance(Position, playerCenter);
 
-                if (dist < 96f) // 3 tiles magnetize range
+                if (dist < 48f) // 3 tiles magnetize range
                 {
                     Vector2 dir = playerCenter - Position;
                     if (dir.LengthSquared() > 0)
                     {
                         dir.Normalize();
-                        Position += dir * 5f;
+                        Position += dir * 2.5f;
                     }
                 }
 
                 // Collect if very close
-                if (dist < 24f)
+                if (dist < 12f)
                 {
                     Collected = true;
                 }

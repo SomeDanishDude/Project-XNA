@@ -45,7 +45,7 @@ namespace Project_XNA
 
         // --- THE WORLD (Grid System) ---
         Dictionary<Point, Chunk> chunks = new Dictionary<Point, Chunk>();
-        int tileSize = 32;
+        int tileSize = 16;
         int worldSeed;
         NoiseGenerator noiseGen;
 
@@ -53,9 +53,9 @@ namespace Project_XNA
         Vector2 playerPosition;
         Vector2 playerVelocity;
         Rectangle playerBounds;
-        float moveSpeed = 4f;
-        float jumpForce = -10f;
-        float gravity = 0.5f;
+        float moveSpeed = 2f;
+        float jumpForce = -5f;
+        float gravity = 0.25f;
         bool isGrounded = false;
 
         // --- INVENTORY ---
@@ -473,6 +473,7 @@ namespace Project_XNA
         protected override void Initialize()
         {
             camera = new Camera2D();
+            camera.Zoom = 1f; // Default 1x — true 16px tiles for maximum detail
             inventory = new Inventory(50, 10); // 50 total slots, 10 hotbar slots
 
             // Generate a random seed based on time
@@ -480,7 +481,7 @@ namespace Project_XNA
             noiseGen = new NoiseGenerator(worldSeed);
 
             // Force generate a column of chunks at X=0 to figure out where the surface is
-            for (int cy = -2; cy <= 5; cy++)
+            for (int cy = -3; cy <= 7; cy++)
             {
                 GenerateChunk(new Point(0, cy));
             }
@@ -498,7 +499,7 @@ namespace Project_XNA
             }
             
             playerPosition = new Vector2(spawnX * tileSize, (spawnY - 4) * tileSize);
-            playerBounds = new Rectangle((int)playerPosition.X, (int)playerPosition.Y, 24, 48); // Player is 24x48 pixels
+            playerBounds = new Rectangle((int)playerPosition.X, (int)playerPosition.Y, 12, 24); // Player is 12x24 pixels (0.75x1.5 tiles)
 
             // Compute lighting globally for initial chunks
             RecomputeGlobalLighting();
@@ -887,9 +888,9 @@ namespace Project_XNA
             bool chunksChanged = false;
 
             // Generate chunks strictly in a 3x3 radius around camera to create an infinite world seamlessly
-            for (int cx = camChunkX - 2; cx <= camChunkX + 2; cx++)
+            for (int cx = camChunkX - 3; cx <= camChunkX + 3; cx++)
             {
-                for (int cy = camChunkY - 2; cy <= camChunkY + 2; cy++)
+                for (int cy = camChunkY - 3; cy <= camChunkY + 3; cy++)
                 {
                     Point p = new Point(cx, cy);
                     if (!chunks.ContainsKey(p))
@@ -901,7 +902,7 @@ namespace Project_XNA
             }
 
             // Unload chunks too far from the camera to free memory
-            int unloadRadius = 4;
+            int unloadRadius = 5;
             List<Point> chunksToRemove = new List<Point>();
             foreach (Point cp in chunks.Keys)
             {
@@ -946,17 +947,27 @@ namespace Project_XNA
                     inventory.SelectedSlot = i;
             }
 
-            // Scroll wheel
+            // Scroll wheel — CTRL+Scroll = zoom, plain scroll = hotbar
             int scrollDelta = mouse.ScrollWheelValue - prevScrollValue;
-            if (scrollDelta > 0)
+            if (keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl))
             {
-                inventory.SelectedSlot--;
-                if (inventory.SelectedSlot < 0) inventory.SelectedSlot = inventory.HotbarSize - 1;
+                if (scrollDelta > 0)
+                    camera.Zoom = MathHelper.Clamp(camera.Zoom + 0.25f, 0.5f, 4f);
+                else if (scrollDelta < 0)
+                    camera.Zoom = MathHelper.Clamp(camera.Zoom - 0.25f, 0.5f, 4f);
             }
-            else if (scrollDelta < 0)
+            else
             {
-                inventory.SelectedSlot++;
-                if (inventory.SelectedSlot >= inventory.HotbarSize) inventory.SelectedSlot = 0;
+                if (scrollDelta > 0)
+                {
+                    inventory.SelectedSlot--;
+                    if (inventory.SelectedSlot < 0) inventory.SelectedSlot = inventory.HotbarSize - 1;
+                }
+                else if (scrollDelta < 0)
+                {
+                    inventory.SelectedSlot++;
+                    if (inventory.SelectedSlot >= inventory.HotbarSize) inventory.SelectedSlot = 0;
+                }
             }
             prevScrollValue = mouse.ScrollWheelValue;
 
@@ -981,17 +992,17 @@ namespace Project_XNA
                 // World collision for item entities (so they don't fall through blocks)
                 ItemEntity ie = itemEntities[i];
                 int tileAtFeetX = (int)Math.Floor(ie.Position.X / tileSize);
-                int tileAtFeetY = (int)Math.Floor((ie.Position.Y + 8) / tileSize);
+                int tileAtFeetY = (int)Math.Floor((ie.Position.Y + 4) / tileSize);
 
                 if (IsBlockSolid(GetTile(tileAtFeetX, tileAtFeetY)))
                 {
-                    ie.Position.Y = tileAtFeetY * tileSize - 8;
+                    ie.Position.Y = tileAtFeetY * tileSize - 4;
                     ie.Velocity.Y = 0;
                     ie.Velocity.X *= 0.8f; // Extra ground friction
                 }
 
                 // Also check horizontal collisions
-                int tileAtSideX = (int)Math.Floor((ie.Position.X + Math.Sign(ie.Velocity.X) * 8) / tileSize);
+                int tileAtSideX = (int)Math.Floor((ie.Position.X + Math.Sign(ie.Velocity.X) * 4) / tileSize);
                 int tileAtSideY = (int)Math.Floor(ie.Position.Y / tileSize);
                 if (IsBlockSolid(GetTile(tileAtSideX, tileAtSideY)))
                 {
@@ -1386,10 +1397,13 @@ namespace Project_XNA
 
             // 1. DRAW THE WORLD
             // Optimization: Only draw tiles that are visibly on screen
-            int startX = (int)Math.Floor((camera.Position.X - GraphicsDevice.Viewport.Width / 2) / tileSize) - 1;
-            int endX = (int)Math.Floor((camera.Position.X + GraphicsDevice.Viewport.Width / 2) / tileSize) + 2;
-            int startY = (int)Math.Floor((camera.Position.Y - GraphicsDevice.Viewport.Height / 2) / tileSize) - 1;
-            int endY = (int)Math.Floor((camera.Position.Y + GraphicsDevice.Viewport.Height / 2) / tileSize) + 2;
+            // Account for zoom when calculating visible tile range
+            float halfViewW = (GraphicsDevice.Viewport.Width / 2f) / camera.Zoom;
+            float halfViewH = (GraphicsDevice.Viewport.Height / 2f) / camera.Zoom;
+            int startX = (int)Math.Floor((camera.Position.X - halfViewW) / tileSize) - 1;
+            int endX = (int)Math.Floor((camera.Position.X + halfViewW) / tileSize) + 2;
+            int startY = (int)Math.Floor((camera.Position.Y - halfViewH) / tileSize) - 1;
+            int endY = (int)Math.Floor((camera.Position.Y + halfViewH) / tileSize) + 2;
 
             for (int x = startX; x < endX; x++)
             {
@@ -1402,7 +1416,7 @@ namespace Project_XNA
 
                     if (blockId == 5) // Torch: draw as small bright rectangle
                     {
-                        Rectangle torchRect = new Rectangle(x * tileSize + 12, y * tileSize + 6, 8, 20);
+                        Rectangle torchRect = new Rectangle(x * tileSize + 6, y * tileSize + 3, 4, 10);
                         spriteBatch.Draw(blankTexture, torchRect, new Color(255, 200, 50));
                     }
                     else if (blockId != 0) // Solid block
@@ -1425,7 +1439,7 @@ namespace Project_XNA
                                     (byte)(Color.LimeGreen.R * brightness),
                                     (byte)(Color.LimeGreen.G * brightness),
                                     (byte)(Color.LimeGreen.B * brightness));
-                                Rectangle grassRect = new Rectangle(x * tileSize, y * tileSize, tileSize, 6);
+                                Rectangle grassRect = new Rectangle(x * tileSize, y * tileSize, tileSize, 3);
                                 spriteBatch.Draw(blankTexture, grassRect, grassColor);
                             }
                         }
@@ -1467,7 +1481,7 @@ namespace Project_XNA
             {
                 ItemEntity ie = itemEntities[i];
                 Color itemColor = GetBlockColor(ie.ItemID);
-                Rectangle itemRect = new Rectangle((int)ie.Position.X - 8, (int)ie.Position.Y - 8, 16, 16);
+                Rectangle itemRect = new Rectangle((int)ie.Position.X - 4, (int)ie.Position.Y - 4, 8, 8);
                 spriteBatch.Draw(blankTexture, itemRect, itemColor);
             }
 
