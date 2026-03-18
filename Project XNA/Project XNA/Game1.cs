@@ -36,8 +36,8 @@ namespace Project_XNA
         float pickaxeCooldownMax = 0.25f; // swings 4 times a second
         int pickaxeDamage = 25;
         
-        // Air(0), Dirt(1), Stone(2), Copper(3), Iron(4), Torch(5)
-        int[] blockMaxHealth = new int[] { 0, 50, 150, 200, 300, 5 };
+        // Air(0), Dirt(1), Stone(2), Copper(3), Iron(4), Torch(5), Wood(6), Leaves(7), Sapling(8), TallGrass(9), Flower(10)
+        int[] blockMaxHealth = new int[] { 0, 50, 150, 200, 300, 5, 40, 5, 1, 1, 1 };
         Dictionary<Point, int> blockDamage = new Dictionary<Point, int>();
         Dictionary<Point, float> blockDamageTimers = new Dictionary<Point, float>();
         float blockHealDelay = 2.0f; // Seconds before a block starts healing
@@ -63,6 +63,10 @@ namespace Project_XNA
         List<ItemEntity> itemEntities = new List<ItemEntity>();
         int prevScrollValue;
         MouseState prevMouse;
+
+        // --- SAPLING GROWTH ---
+        Dictionary<Point, float> saplingTimers = new Dictionary<Point, float>();
+        const float saplingGrowthTime = 60f; // seconds until sapling grows into tree
 
         // --- DAY/NIGHT CYCLE ---
         float timeOfDay = 7.5f;              // 0-24 game hours, start at 7:30 AM
@@ -639,6 +643,12 @@ namespace Project_XNA
             }
             if (keyboard.IsKeyDown(Keys.F3) && !prevKeyboard.IsKeyDown(Keys.F3))
                 debugOverlayVisible = !debugOverlayVisible;
+            if (keyboard.IsKeyDown(Keys.F4) && !prevKeyboard.IsKeyDown(Keys.F4))
+            {
+                // Spawn tree at cursor position
+                if (targetInRange && GetTile(targetTileX, targetTileY) == 0)
+                    GrowTree(targetTileX, targetTileY);
+            }
 #endif
 
             // --- 1. HORIZONTAL MOVEMENT ---
@@ -833,15 +843,33 @@ namespace Project_XNA
                         // Destroy block if health depleted
                         if (blockDamage[targetPoint] >= blockMaxHealth[blockId])
                         {
-                            SetTile(targetTileX, targetTileY, 0); // Destroyed
-                            blockDamage.Remove(targetPoint); // Clean up memory
+                            if (blockId == 6) // Wood: chop entire tree
+                            {
+                                ChopTree(targetTileX, targetTileY);
+                            }
+                            else
+                            {
+                                SetTile(targetTileX, targetTileY, 0);
+
+                                // Drop logic: some blocks don't drop items
+                                if (blockId != 7 && blockId != 9 && blockId != 10)
+                                {
+                                    Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
+                                    itemEntities.Add(new ItemEntity(blockId, dropPos));
+                                }
+                                else if (blockId == 7) // Leaves: 10% chance to drop Acorn
+                                {
+                                    Random rng = new Random(targetTileX * 1000 + targetTileY);
+                                    if (rng.Next(10) == 0)
+                                    {
+                                        Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
+                                        itemEntities.Add(new ItemEntity(8, dropPos));
+                                    }
+                                }
+                            }
+
+                            blockDamage.Remove(targetPoint);
                             blockDamageTimers.Remove(targetPoint);
-
-                            // Spawn item drop!
-                            Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
-                            itemEntities.Add(new ItemEntity(blockId, dropPos));
-
-                            // Recalculate lighting (mining may expose area to sunlight)
                             UpdateLighting(targetTileX, targetTileY);
                         }
                     }
@@ -862,12 +890,32 @@ namespace Project_XNA
                             Item selected = inventory.GetSelectedItem();
                             if (!selected.IsEmpty)
                             {
-                                int placedId = inventory.ConsumeSelected();
+                                int placedId = selected.ID;
+
+                                // Sapling placement: must be on dirt with 7+ air blocks above
+                                if (placedId == 8)
+                                {
+                                    int below = GetTile(targetTileX, targetTileY + 1);
+                                    bool onDirt = (below == 1);
+                                    bool hasSpace = true;
+                                    for (int checkY = targetTileY - 1; checkY >= targetTileY - 7; checkY--)
+                                    {
+                                        if (GetTile(targetTileX, checkY) != 0) { hasSpace = false; break; }
+                                    }
+                                    if (!onDirt || !hasSpace) goto skipPlace;
+                                }
+
+                                inventory.ConsumeSelected();
                                 SetTile(targetTileX, targetTileY, placedId);
                                 miningCooldown = pickaxeCooldownMax;
 
+                                // Register sapling for growth timer
+                                if (placedId == 8)
+                                    saplingTimers[new Point(targetTileX, targetTileY)] = saplingGrowthTime;
+
                                 // Recalculate lighting (placing may block sunlight or add torch)
                                 UpdateLighting(targetTileX, targetTileY);
+                            skipPlace:;
                             }
                         }
                     }
@@ -937,6 +985,37 @@ namespace Project_XNA
                     blockDamageTimers[key] = timer;
                 }
             }
+
+            // --- SAPLING GROWTH ---
+            List<Point> grownSaplings = new List<Point>();
+            List<Point> sapKeys = new List<Point>(saplingTimers.Keys);
+            for (int i = 0; i < sapKeys.Count; i++)
+            {
+                Point pos = sapKeys[i];
+                if (GetTile(pos.X, pos.Y) != 8) // Sapling was broken
+                {
+                    grownSaplings.Add(pos);
+                    continue;
+                }
+
+                float timer = saplingTimers[pos] - (float)gameTime.ElapsedGameTime.TotalSeconds;
+                if (timer <= 0)
+                {
+                    bool canGrow = true;
+                    for (int checkY = pos.Y - 1; checkY >= pos.Y - 7; checkY--)
+                    {
+                        if (GetTile(pos.X, checkY) != 0) { canGrow = false; break; }
+                    }
+                    if (canGrow) GrowTree(pos.X, pos.Y);
+                    grownSaplings.Add(pos);
+                }
+                else
+                {
+                    saplingTimers[pos] = timer;
+                }
+            }
+            foreach (Point p in grownSaplings)
+                saplingTimers.Remove(p);
 
             // --- 5. HOTBAR SELECTION ---
             // Number keys 1-9 and 0
@@ -1068,7 +1147,279 @@ namespace Project_XNA
                 }
             }
 
+            // Generate trees and surface decorations
+            GenerateFloraInChunk(chunkPos);
+
             // Lighting is computed globally via RecomputeGlobalLighting() after all chunks load
+        }
+
+        private void SetTileIfInChunk(Point chunkPos, int worldX, int worldY, int tileId)
+        {
+            int cx = (int)Math.Floor((float)worldX / Chunk.Size);
+            int cy = (int)Math.Floor((float)worldY / Chunk.Size);
+            if (cx != chunkPos.X || cy != chunkPos.Y) return;
+
+            Chunk chunk;
+            if (!chunks.TryGetValue(chunkPos, out chunk)) return;
+
+            int lx = worldX - chunkPos.X * Chunk.Size;
+            int ly = worldY - chunkPos.Y * Chunk.Size;
+
+            if (chunk.Tiles[lx, ly] == 0) // Only place in air
+                chunk.Tiles[lx, ly] = tileId;
+        }
+
+        private void GenerateFloraInChunk(Point chunkPos)
+        {
+            int chunkWorldX = chunkPos.X * Chunk.Size;
+
+            // --- TREE GENERATION ---
+            // Scan chunk columns + margin of 3 for cross-chunk canopies
+            for (int worldX = chunkWorldX - 3; worldX < chunkWorldX + Chunk.Size + 3; worldX++)
+            {
+                // Deterministic tree placement using noise (offset +5000 to decorrelate from terrain)
+                float treeNoise = noiseGen.Get1DNoise(worldX + 5000, 0.3f, 1, 0.5f, 2.0f);
+                if (treeNoise < 0.55f) continue;
+
+                // Compute surface Y at this X (same formula as terrain gen)
+                float macroNoise = noiseGen.Get1DNoise(worldX, 0.005f, 2, 0.5f, 2.0f);
+                float microNoise = noiseGen.Get1DNoise(worldX, 0.04f, 2, 0.5f, 2.0f);
+                int surfaceY = 100 + (int)(macroNoise * 40) + (int)(microNoise * 5);
+
+                // Deterministic tree properties from position hash
+                int treeHash = Math.Abs((worldX * 73856093 + worldSeed) % 1000);
+                int trunkHeight = 4 + (treeHash % 4); // 4-7 blocks
+                int shapeType = treeHash % 3; // 0=standard, 1=tall/narrow, 2=wide/flat
+
+                int trunkTopY = surfaceY - trunkHeight;
+
+                // Place trunk
+                for (int ty = surfaceY - 1; ty >= trunkTopY; ty--)
+                    SetTileIfInChunk(chunkPos, worldX, ty, 6); // Wood
+
+                // Place canopy based on shape type
+                if (shapeType == 0) // Standard: 3 rows, 5 wide at base
+                {
+                    int canopyTop = trunkTopY - 2;
+                    for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                    {
+                        int rowWidth = (cy == canopyTop) ? 1 : 2;
+                        for (int cx = worldX - rowWidth; cx <= worldX + rowWidth; cx++)
+                        {
+                            if (cx == worldX && cy >= trunkTopY) continue; // Don't overwrite trunk
+                            SetTileIfInChunk(chunkPos, cx, cy, 7); // Leaves
+                        }
+                    }
+                }
+                else if (shapeType == 1) // Tall/narrow: 4 rows, 3 wide
+                {
+                    int canopyTop = trunkTopY - 3;
+                    for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                    {
+                        int rowWidth = (cy == canopyTop || cy == canopyTop + 1) ? 1 : 1;
+                        if (cy == canopyTop) rowWidth = 0; // Single leaf at very top
+                        for (int cx = worldX - rowWidth; cx <= worldX + rowWidth; cx++)
+                        {
+                            if (cx == worldX && cy >= trunkTopY) continue;
+                            SetTileIfInChunk(chunkPos, cx, cy, 7);
+                        }
+                    }
+                }
+                else // Wide/flat: 2 rows, 7 wide
+                {
+                    int canopyTop = trunkTopY - 1;
+                    for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                    {
+                        int rowWidth = (cy == canopyTop) ? 2 : 3;
+                        for (int cx = worldX - rowWidth; cx <= worldX + rowWidth; cx++)
+                        {
+                            if (cx == worldX && cy >= trunkTopY) continue;
+                            SetTileIfInChunk(chunkPos, cx, cy, 7);
+                        }
+                    }
+                }
+            }
+
+            // --- SURFACE DECORATIONS (tall grass, flowers) ---
+            Chunk chunk;
+            if (!chunks.TryGetValue(chunkPos, out chunk)) return;
+
+            for (int lx = 0; lx < Chunk.Size; lx++)
+            {
+                int worldX = chunkPos.X * Chunk.Size + lx;
+
+                float macroNoise = noiseGen.Get1DNoise(worldX, 0.005f, 2, 0.5f, 2.0f);
+                float microNoise = noiseGen.Get1DNoise(worldX, 0.04f, 2, 0.5f, 2.0f);
+                int surfaceY = 100 + (int)(macroNoise * 40) + (int)(microNoise * 5);
+
+                int decoY = surfaceY - 1; // One tile above surface dirt
+                int ly = decoY - chunkPos.Y * Chunk.Size;
+                if (ly < 0 || ly >= Chunk.Size) continue;
+                if (chunk.Tiles[lx, ly] != 0) continue; // Already occupied (tree trunk, etc.)
+
+                float decoNoise = noiseGen.Get1DNoise(worldX + 10000, 0.5f, 1, 0.5f, 2.0f);
+                if (decoNoise > 0.3f && decoNoise < 0.65f)
+                    chunk.Tiles[lx, ly] = 9;  // Tall Grass (~35%)
+                else if (decoNoise >= 0.65f && decoNoise < 0.72f)
+                    chunk.Tiles[lx, ly] = 10; // Flower (~7%)
+            }
+        }
+
+        private void ChopTree(int startX, int startY)
+        {
+            List<Point> woodBlocks = new List<Point>();
+            List<Point> leafBlocks = new List<Point>();
+
+            // Trace trunk upward
+            int y = startY;
+            while (GetTile(startX, y) == 6)
+            {
+                woodBlocks.Add(new Point(startX, y));
+                y--;
+            }
+            // Trace trunk downward (in case player mines middle)
+            y = startY + 1;
+            while (GetTile(startX, y) == 6)
+            {
+                woodBlocks.Add(new Point(startX, y));
+                y++;
+            }
+
+            // BFS from top wood blocks to find connected leaves
+            if (woodBlocks.Count > 0)
+            {
+                int topY = int.MaxValue;
+                foreach (Point w in woodBlocks)
+                    if (w.Y < topY) topY = w.Y;
+
+                Queue<Point> queue = new Queue<Point>();
+                HashSet<Point> visited = new HashSet<Point>();
+                int[] dx = { -1, 1, 0, 0 };
+                int[] dy = { 0, 0, -1, 1 };
+
+                // Seed BFS from top portion of trunk
+                foreach (Point w in woodBlocks)
+                {
+                    if (w.Y <= topY + 2)
+                    {
+                        for (int d = 0; d < 4; d++)
+                        {
+                            Point nb = new Point(w.X + dx[d], w.Y + dy[d]);
+                            if (GetTile(nb.X, nb.Y) == 7 && !visited.Contains(nb))
+                            {
+                                queue.Enqueue(nb);
+                                visited.Add(nb);
+                            }
+                        }
+                    }
+                }
+
+                // BFS through connected leaves (limit to ~5 tiles from trunk to avoid eating adjacent trees)
+                while (queue.Count > 0)
+                {
+                    Point cur = queue.Dequeue();
+                    if (Math.Abs(cur.X - startX) > 5 || Math.Abs(cur.Y - topY) > 6) continue;
+                    leafBlocks.Add(cur);
+
+                    for (int d = 0; d < 4; d++)
+                    {
+                        Point nb = new Point(cur.X + dx[d], cur.Y + dy[d]);
+                        if (!visited.Contains(nb) && GetTile(nb.X, nb.Y) == 7)
+                        {
+                            visited.Add(nb);
+                            queue.Enqueue(nb);
+                        }
+                    }
+                }
+            }
+
+            // Destroy wood, drop Wood items
+            foreach (Point w in woodBlocks)
+            {
+                SetTile(w.X, w.Y, 0);
+                Vector2 dropPos = new Vector2(w.X * tileSize + tileSize / 2f, w.Y * tileSize + tileSize / 2f);
+                itemEntities.Add(new ItemEntity(6, dropPos));
+                blockDamage.Remove(w);
+                blockDamageTimers.Remove(w);
+            }
+
+            // Destroy leaves, 10% chance to drop Acorn each
+            Random rng = new Random(startX * 1000 + startY);
+            foreach (Point l in leafBlocks)
+            {
+                SetTile(l.X, l.Y, 0);
+                blockDamage.Remove(l);
+                blockDamageTimers.Remove(l);
+
+                if (rng.Next(10) == 0)
+                {
+                    Vector2 dropPos = new Vector2(l.X * tileSize + tileSize / 2f, l.Y * tileSize + tileSize / 2f);
+                    itemEntities.Add(new ItemEntity(8, dropPos));
+                }
+            }
+        }
+
+        private void GrowTree(int baseX, int baseY)
+        {
+            // Remove sapling if present
+            if (GetTile(baseX, baseY) == 8)
+                SetTile(baseX, baseY, 0);
+
+            Random rng = new Random(baseX * 73856093 + baseY * 19349663 + worldSeed);
+            int trunkHeight = 4 + rng.Next(4);
+            int shapeType = rng.Next(3);
+
+            // Place trunk
+            for (int ty = baseY; ty >= baseY - trunkHeight + 1; ty--)
+            {
+                if (GetTile(baseX, ty) == 0)
+                    SetTile(baseX, ty, 6);
+            }
+
+            int trunkTopY = baseY - trunkHeight + 1;
+
+            // Place canopy (same shapes as worldgen)
+            if (shapeType == 0) // Standard
+            {
+                int canopyTop = trunkTopY - 2;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 1 : 2;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (GetTile(cx, cy) == 0) SetTile(cx, cy, 7);
+                    }
+                }
+            }
+            else if (shapeType == 1) // Tall/narrow
+            {
+                int canopyTop = trunkTopY - 3;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 0 : 1;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (GetTile(cx, cy) == 0) SetTile(cx, cy, 7);
+                    }
+                }
+            }
+            else // Wide/flat
+            {
+                int canopyTop = trunkTopY - 1;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 2 : 3;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (GetTile(cx, cy) == 0) SetTile(cx, cy, 7);
+                    }
+                }
+            }
+
+            UpdateLighting(baseX, trunkTopY);
         }
 
         // Global lighting recomputation — eliminates chunk boundary artifacts
@@ -1272,14 +1623,19 @@ namespace Project_XNA
                 case 3: return Color.DarkOrange;           // Copper
                 case 4: return new Color(200, 200, 210);   // Iron
                 case 5: return new Color(255, 200, 50);    // Torch
+                case 6: return new Color(100, 65, 30);     // Wood (dark brown)
+                case 7: return new Color(30, 130, 40);     // Leaves (forest green)
+                case 8: return new Color(50, 160, 50);     // Sapling (bright green)
+                case 9: return new Color(80, 180, 60);     // Tall Grass
+                case 10: return new Color(255, 100, 100);  // Flower (base pink)
                 default: return Color.White;
             }
         }
 
-        // Air and torches are non-solid (player can walk through them)
+        // Air, torches, saplings, tall grass, and flowers are non-solid
         private bool IsBlockSolid(int blockId)
         {
-            return blockId != 0 && blockId != 5;
+            return blockId != 0 && blockId != 5 && blockId != 8 && blockId != 9 && blockId != 10;
         }
 
         // Checks if a given rectangle overlaps with any solid block in the world
@@ -1418,6 +1774,35 @@ namespace Project_XNA
                     {
                         Rectangle torchRect = new Rectangle(x * tileSize + 6, y * tileSize + 3, 4, 10);
                         spriteBatch.Draw(blankTexture, torchRect, new Color(255, 200, 50));
+                    }
+                    else if (blockId == 8) // Sapling: small green vertical stick
+                    {
+                        Color sapColor = new Color((byte)(50 * brightness), (byte)(160 * brightness), (byte)(50 * brightness));
+                        spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 6, y * tileSize + 5, 4, 11), sapColor);
+                    }
+                    else if (blockId == 9) // Tall Grass: 3 thin blades of varying height
+                    {
+                        Color tgColor = new Color((byte)(80 * brightness), (byte)(180 * brightness), (byte)(60 * brightness));
+                        int h1 = 8 + ((x * 7 + y * 13) % 5); // 8-12px tall
+                        spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 3, y * tileSize + (16 - h1), 1, h1), tgColor);
+                        spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 7, y * tileSize + (16 - h1 + 2), 1, h1 - 2), tgColor);
+                        spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 11, y * tileSize + (16 - h1 + 1), 1, h1 - 1), tgColor);
+                    }
+                    else if (blockId == 10) // Flower: stem + colored head
+                    {
+                        Color stemColor = new Color((byte)(60 * brightness), (byte)(140 * brightness), (byte)(40 * brightness));
+                        spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 7, y * tileSize + 6, 2, 10), stemColor);
+                        int colorVar = Math.Abs((x * 31 + y * 17) % 4);
+                        Color head;
+                        switch (colorVar)
+                        {
+                            case 0: head = Color.Red; break;
+                            case 1: head = Color.Yellow; break;
+                            case 2: head = new Color(200, 100, 255); break;
+                            default: head = Color.White; break;
+                        }
+                        head = new Color((byte)(head.R * brightness), (byte)(head.G * brightness), (byte)(head.B * brightness));
+                        spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 5, y * tileSize + 3, 6, 4), head);
                     }
                     else if (blockId != 0) // Solid block
                     {
@@ -1622,6 +2007,8 @@ namespace Project_XNA
                     "F1 FAST TIME " + (debugFastTime ? "ON" : "OFF"),
                     "F2 SKIP 1HR",
                     "F3 TOGGLE OVERLAY",
+                    "F4 SPAWN TREE",
+                    "SAPLINGS " + saplingTimers.Count.ToString(),
                     "TIME " + ((int)timeOfDay).ToString("D2") + ":" + ((int)((timeOfDay - (int)timeOfDay) * 60f)).ToString("D2"),
                     "SUN LVL " + currentSunlightLevel.ToString(),
                     "POS " + ((int)playerPosition.X).ToString() + " " + ((int)playerPosition.Y).ToString(),

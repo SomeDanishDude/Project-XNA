@@ -25,6 +25,9 @@ namespace Project_XNA
                 case 3: return "Copper";
                 case 4: return "Iron";
                 case 5: return "Torch";
+                case 6: return "Wood";
+                case 7: return "Leaves";
+                case 8: return "Acorn";
                 default: return "Unknown";
             }
         }
