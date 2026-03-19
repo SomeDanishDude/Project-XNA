@@ -882,7 +882,9 @@ namespace Project_XNA
                                          || IsBlockSolid(GetTile(targetTileX, targetTileY - 1))
                                          || IsBlockSolid(GetTile(targetTileX, targetTileY + 1));
 
-                    if (!IsBlockSolid(GetTile(targetTileX, targetTileY)) && hasAdjacentBlock && miningCooldown <= 0)
+                    int existingTile = GetTile(targetTileX, targetTileY);
+                    bool canPlace = existingTile == 0 || existingTile == 9 || existingTile == 10; // Only on air, tall grass, or flowers
+                    if (canPlace && hasAdjacentBlock && miningCooldown <= 0)
                     {
                         Rectangle blockRect = new Rectangle(targetTileX * tileSize, targetTileY * tileSize, tileSize, tileSize);
                         if (!blockRect.Intersects(playerBounds))
@@ -1181,6 +1183,15 @@ namespace Project_XNA
                 float treeNoise = noiseGen.Get1DNoise(worldX + 5000, 0.3f, 1, 0.5f, 2.0f);
                 if (treeNoise < 0.55f) continue;
 
+                // Enforce minimum 4-tile spacing — skip if an earlier tree is within range
+                bool tooClose = false;
+                for (int checkX = worldX - 4; checkX < worldX; checkX++)
+                {
+                    float otherNoise = noiseGen.Get1DNoise(checkX + 5000, 0.3f, 1, 0.5f, 2.0f);
+                    if (otherNoise >= 0.55f) { tooClose = true; break; }
+                }
+                if (tooClose) continue;
+
                 // Compute surface Y at this X (same formula as terrain gen)
                 float macroNoise = noiseGen.Get1DNoise(worldX, 0.005f, 2, 0.5f, 2.0f);
                 float microNoise = noiseGen.Get1DNoise(worldX, 0.04f, 2, 0.5f, 2.0f);
@@ -1258,10 +1269,10 @@ namespace Project_XNA
                 if (chunk.Tiles[lx, ly] != 0) continue; // Already occupied (tree trunk, etc.)
 
                 float decoNoise = noiseGen.Get1DNoise(worldX + 10000, 0.5f, 1, 0.5f, 2.0f);
-                if (decoNoise > 0.3f && decoNoise < 0.65f)
-                    chunk.Tiles[lx, ly] = 9;  // Tall Grass (~35%)
-                else if (decoNoise >= 0.65f && decoNoise < 0.72f)
-                    chunk.Tiles[lx, ly] = 10; // Flower (~7%)
+                if (decoNoise > 0.2f && decoNoise < 0.65f)
+                    chunk.Tiles[lx, ly] = 9;  // Tall Grass (~45%)
+                else if (decoNoise >= 0.65f && decoNoise < 0.75f)
+                    chunk.Tiles[lx, ly] = 10; // Flower (~10%)
             }
         }
 
@@ -1314,11 +1325,24 @@ namespace Project_XNA
                     }
                 }
 
-                // BFS through connected leaves (limit to ~5 tiles from trunk to avoid eating adjacent trees)
+                // BFS through connected leaves (limit to 3 tiles from trunk)
+                // Stop at leaves adjacent to foreign trunks (belong to another tree)
+                HashSet<Point> woodSet = new HashSet<Point>(woodBlocks);
                 while (queue.Count > 0)
                 {
                     Point cur = queue.Dequeue();
-                    if (Math.Abs(cur.X - startX) > 5 || Math.Abs(cur.Y - topY) > 6) continue;
+                    if (Math.Abs(cur.X - startX) > 3 || Math.Abs(cur.Y - topY) > 5) continue;
+
+                    // Check if this leaf is adjacent to a trunk NOT belonging to this tree
+                    bool foreignTrunk = false;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        Point adj = new Point(cur.X + dx[d], cur.Y + dy[d]);
+                        if (GetTile(adj.X, adj.Y) == 6 && !woodSet.Contains(adj))
+                        { foreignTrunk = true; break; }
+                    }
+                    if (foreignTrunk) continue;
+
                     leafBlocks.Add(cur);
 
                     for (int d = 0; d < 4; d++)
@@ -1469,11 +1493,11 @@ namespace Project_XNA
                         for (int ly = 0; ly < Chunk.Size; ly++)
                         {
                             int tile = chunk.Tiles[lx, ly];
-                            if (sunlightActive && !IsBlockSolid(tile))
+                            if (sunlightActive && !IsBlockOpaque(tile))
                             {
                                 chunk.Light[lx, ly] = (byte)currentSunlightLevel;
                             }
-                            else if (IsBlockSolid(tile))
+                            else if (IsBlockOpaque(tile))
                             {
                                 sunlightActive = false;
                             }
@@ -1545,8 +1569,8 @@ namespace Project_XNA
 
                     int neighborTile = GetTile(nx, ny);
 
-                    // Light dims -1 through air, -4 through solids (visible ~3-4 blocks deep)
-                    int reduction = IsBlockSolid(neighborTile) ? 2 : 1;
+                    // Light dims -1 through air, -2 through opaque blocks (solids, wood, leaves)
+                    int reduction = IsBlockOpaque(neighborTile) ? 2 : 1;
                     int newLevel = level - reduction;
 
                     if (newLevel > 0 && newLevel > GetLight(nx, ny))
@@ -1582,17 +1606,17 @@ namespace Project_XNA
                 // Sunlight only continues if the tile above the cleared zone is air with full brightness
                 byte aboveLight = GetLight(x, startY - 1);
                 int aboveTile = GetTile(x, startY - 1);
-                bool sunlightActive = !IsBlockSolid(aboveTile) && aboveLight >= (byte)currentSunlightLevel;
+                bool sunlightActive = !IsBlockOpaque(aboveTile) && aboveLight >= (byte)currentSunlightLevel;
 
                 for (int y = startY; y <= centerY + radius; y++)
                 {
                     int tile = GetTile(x, y);
 
-                    if (sunlightActive && !IsBlockSolid(tile))
+                    if (sunlightActive && !IsBlockOpaque(tile))
                     {
                         SetLight(x, y, (byte)currentSunlightLevel);
                     }
-                    else
+                    else if (IsBlockOpaque(tile))
                     {
                         sunlightActive = false;
                     }
@@ -1632,10 +1656,17 @@ namespace Project_XNA
             }
         }
 
-        // Air, torches, saplings, tall grass, and flowers are non-solid
+        // Air, torches, saplings, tall grass, flowers, wood, and leaves are non-solid (pass-through)
         private bool IsBlockSolid(int blockId)
         {
-            return blockId != 0 && blockId != 5 && blockId != 8 && blockId != 9 && blockId != 10;
+            return blockId != 0 && blockId != 5 && blockId != 6 && blockId != 7 && blockId != 8 && blockId != 9 && blockId != 10;
+        }
+
+        // For lighting: solid blocks + leaves block light, wood dims light slightly
+        private bool IsBlockOpaque(int blockId)
+        {
+            if (blockId == 0 || blockId == 5 || blockId == 8 || blockId == 9 || blockId == 10) return false; // Air, torch, sapling, grass, flower
+            return true; // Dirt, stone, ores, wood, leaves all block/dim light
         }
 
         // Checks if a given rectangle overlaps with any solid block in the world
@@ -1761,34 +1792,51 @@ namespace Project_XNA
             int startY = (int)Math.Floor((camera.Position.Y - halfViewH) / tileSize) - 1;
             int endY = (int)Math.Floor((camera.Position.Y + halfViewH) / tileSize) + 2;
 
+            // --- PASS 1: BACKGROUND FLORA (drawn behind player, darkened tint) ---
             for (int x = startX; x < endX; x++)
             {
                 for (int y = startY; y < endY; y++)
                 {
                     int blockId = GetTile(x, y);
-                    byte light = GetLight(x, y);
-                    float brightness = light / 15f;
-                    Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
+                    if (blockId != 6 && blockId != 7 && blockId != 8 && blockId != 9 && blockId != 10) continue;
 
-                    if (blockId == 5) // Torch: draw as small bright rectangle
+                    byte light = GetLight(x, y);
+                    float brightness = (light / 15f) * 0.7f; // 0.7 tint = background look
+
+                    if (blockId == 6) // Wood trunk
                     {
-                        Rectangle torchRect = new Rectangle(x * tileSize + 6, y * tileSize + 3, 4, 10);
-                        spriteBatch.Draw(blankTexture, torchRect, new Color(255, 200, 50));
+                        Color woodColor = GetBlockColor(6);
+                        Color litColor = new Color(
+                            (byte)(woodColor.R * brightness),
+                            (byte)(woodColor.G * brightness),
+                            (byte)(woodColor.B * brightness));
+                        Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
+                        spriteBatch.Draw(blankTexture, tileRect, litColor);
                     }
-                    else if (blockId == 8) // Sapling: small green vertical stick
+                    else if (blockId == 7) // Leaves
+                    {
+                        Color leafColor = GetBlockColor(7);
+                        Color litColor = new Color(
+                            (byte)(leafColor.R * brightness),
+                            (byte)(leafColor.G * brightness),
+                            (byte)(leafColor.B * brightness));
+                        Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
+                        spriteBatch.Draw(blankTexture, tileRect, litColor);
+                    }
+                    else if (blockId == 8) // Sapling
                     {
                         Color sapColor = new Color((byte)(50 * brightness), (byte)(160 * brightness), (byte)(50 * brightness));
                         spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 6, y * tileSize + 5, 4, 11), sapColor);
                     }
-                    else if (blockId == 9) // Tall Grass: 3 thin blades of varying height
+                    else if (blockId == 9) // Tall Grass
                     {
                         Color tgColor = new Color((byte)(80 * brightness), (byte)(180 * brightness), (byte)(60 * brightness));
-                        int h1 = 8 + ((x * 7 + y * 13) % 5); // 8-12px tall
+                        int h1 = 8 + ((x * 7 + y * 13) % 5);
                         spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 3, y * tileSize + (16 - h1), 1, h1), tgColor);
                         spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 7, y * tileSize + (16 - h1 + 2), 1, h1 - 2), tgColor);
                         spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 11, y * tileSize + (16 - h1 + 1), 1, h1 - 1), tgColor);
                     }
-                    else if (blockId == 10) // Flower: stem + colored head
+                    else if (blockId == 10) // Flower
                     {
                         Color stemColor = new Color((byte)(60 * brightness), (byte)(140 * brightness), (byte)(40 * brightness));
                         spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 7, y * tileSize + 6, 2, 10), stemColor);
@@ -1804,20 +1852,52 @@ namespace Project_XNA
                         head = new Color((byte)(head.R * brightness), (byte)(head.G * brightness), (byte)(head.B * brightness));
                         spriteBatch.Draw(blankTexture, new Rectangle(x * tileSize + 5, y * tileSize + 3, 6, 4), head);
                     }
-                    else if (blockId != 0) // Solid block
+
+                    // Damage cracks on flora blocks
+                    Point fp = new Point(x, y);
+                    int fdamage;
+                    if (blockDamage.TryGetValue(fp, out fdamage))
+                    {
+                        float damagePercent = (float)fdamage / blockMaxHealth[blockId];
+                        int crackIndex = -1;
+                        if (damagePercent >= 0.75f) crackIndex = 2;
+                        else if (damagePercent >= 0.50f) crackIndex = 1;
+                        else if (damagePercent >= 0.25f) crackIndex = 0;
+                        if (crackIndex >= 0)
+                            spriteBatch.Draw(crackTextures[crackIndex], new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize), Color.White);
+                    }
+                }
+            }
+
+            // --- PASS 2: FOREGROUND BLOCKS (terrain, ores, torches) ---
+            for (int x = startX; x < endX; x++)
+            {
+                for (int y = startY; y < endY; y++)
+                {
+                    int blockId = GetTile(x, y);
+                    byte light = GetLight(x, y);
+                    float brightness = light / 15f;
+                    Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
+
+                    if (blockId == 5) // Torch: draw as small bright rectangle
+                    {
+                        Rectangle torchRect = new Rectangle(x * tileSize + 6, y * tileSize + 3, 4, 10);
+                        spriteBatch.Draw(blankTexture, torchRect, new Color(255, 200, 50));
+                    }
+                    else if (blockId != 0 && blockId != 6 && blockId != 7 && blockId != 8 && blockId != 9 && blockId != 10) // Solid terrain block
                     {
                         Color blockColor = GetBlockColor(blockId);
-                        // Apply lighting: multiply color by brightness
                         Color litColor = new Color(
                             (byte)(blockColor.R * brightness),
                             (byte)(blockColor.G * brightness),
                             (byte)(blockColor.B * brightness));
                         spriteBatch.Draw(dirtTexture, tileRect, litColor);
 
-                        // Grass on top of surface dirt (also dimmed)
+                        // Grass on top of surface dirt
                         if (blockId == 1)
                         {
-                            bool exposedToAir = (y == 0) || !IsBlockSolid(GetTile(x, y - 1));
+                            int aboveTile = GetTile(x, y - 1);
+                            bool exposedToAir = (y == 0) || (!IsBlockSolid(aboveTile) && aboveTile != 6 && aboveTile != 7);
                             if (exposedToAir)
                             {
                                 Color grassColor = new Color(
@@ -1829,22 +1909,18 @@ namespace Project_XNA
                             }
                         }
 
-                        // Draw Damage Cracks (not affected by lighting)
+                        // Draw Damage Cracks
                         Point p = new Point(x, y);
                         int damage;
                         if (blockDamage.TryGetValue(p, out damage))
                         {
                             float damagePercent = (float)damage / blockMaxHealth[blockId];
                             int crackIndex = -1;
-
-                            if (damagePercent >= 0.75f) crackIndex = 2; // Heavy
-                            else if (damagePercent >= 0.50f) crackIndex = 1; // Medium
-                            else if (damagePercent >= 0.25f) crackIndex = 0; // Light
-
+                            if (damagePercent >= 0.75f) crackIndex = 2;
+                            else if (damagePercent >= 0.50f) crackIndex = 1;
+                            else if (damagePercent >= 0.25f) crackIndex = 0;
                             if (crackIndex >= 0)
-                            {
                                 spriteBatch.Draw(crackTextures[crackIndex], tileRect, Color.White);
-                            }
                         }
                     }
 
