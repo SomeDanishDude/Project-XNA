@@ -68,5 +68,41 @@ namespace Project_XNA
 
             return id;
         }
+
+        /// <summary>
+        /// Check if the inventory contains at least 'count' of the given item ID.
+        /// </summary>
+        public bool HasItems(int itemID, int count)
+        {
+            int total = 0;
+            for (int i = 0; i < Slots.Length; i++)
+            {
+                if (Slots[i].ID == itemID)
+                {
+                    total += Slots[i].StackCount;
+                    if (total >= count) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Consume 'count' items of the given ID from the inventory. Spreads across multiple slots.
+        /// </summary>
+        public void ConsumeItems(int itemID, int count)
+        {
+            int remaining = count;
+            for (int i = 0; i < Slots.Length && remaining > 0; i++)
+            {
+                if (Slots[i].ID == itemID)
+                {
+                    int take = remaining < Slots[i].StackCount ? remaining : Slots[i].StackCount;
+                    Slots[i].StackCount -= take;
+                    remaining -= take;
+                    if (Slots[i].StackCount <= 0)
+                        Slots[i] = Item.Empty;
+                }
+            }
+        }
     }
 }

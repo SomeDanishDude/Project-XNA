@@ -28,6 +28,11 @@ namespace Project_XNA
                 case 6: return "Wood";
                 case 7: return "Leaves";
                 case 8: return "Acorn";
+                case 9: return "Tall Grass";
+                case 10: return "Flower";
+                case 11: return "Platform";
+                case 12: return "Workbench";
+                case 13: return "Dirt Wall";
                 default: return "Unknown";
             }
         }

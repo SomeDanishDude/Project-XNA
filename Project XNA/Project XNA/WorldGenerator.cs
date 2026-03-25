@@ -1,0 +1,164 @@
+using System;
+
+namespace Project_XNA
+{
+    public class WorldGenerator
+    {
+        private NoiseGenerator noiseGen;
+        private int worldSeed;
+
+        public void Generate(World world, int seed)
+        {
+            worldSeed = seed;
+            noiseGen = new NoiseGenerator(seed);
+
+            // --- TERRAIN ---
+            for (int x = 0; x < world.Width; x++)
+            {
+                int surfaceY = GetSurfaceY(x, world.Height);
+
+                for (int y = 0; y < world.Height; y++)
+                {
+                    if (y < surfaceY)
+                    {
+                        // Air
+                    }
+                    else if (y < surfaceY + 15)
+                    {
+                        world.Tiles[x, y] = 1; // Dirt
+                    }
+                    else
+                    {
+                        int blockType = 2; // Stone
+                        if (noiseGen.Get2DNoise(x, y, 0.15f, 2, 0.5f, 2.0f) > 0.65f)
+                            blockType = 3; // Copper
+                        if (y > surfaceY + 40 && noiseGen.Get2DNoise(x + 1000, y + 1000, 0.2f, 2, 0.5f, 2.0f) > 0.70f)
+                            blockType = 4; // Iron
+                        world.Tiles[x, y] = blockType;
+                    }
+                }
+            }
+
+            // --- WORLD BORDERS (bedrock) ---
+            for (int y = 0; y < world.Height; y++)
+            {
+                world.Tiles[0, y] = 2;
+                world.Tiles[world.Width - 1, y] = 2;
+            }
+            for (int x = 0; x < world.Width; x++)
+            {
+                world.Tiles[x, world.Height - 1] = 2;
+            }
+
+            // --- FLORA ---
+            GenerateFlora(world);
+        }
+
+        public int GetSurfaceY(int worldX, int worldHeight)
+        {
+            float macroNoise = noiseGen.Get1DNoise(worldX, 0.005f, 2, 0.5f, 2.0f);
+            float microNoise = noiseGen.Get1DNoise(worldX, 0.04f, 2, 0.5f, 2.0f);
+            return (int)(worldHeight * 0.28f) + (int)(macroNoise * 40) + (int)(microNoise * 5);
+        }
+
+        /// <summary>
+        /// Find the spawn Y for the player at a given X coordinate.
+        /// </summary>
+        public int FindSpawnY(World world, int spawnX)
+        {
+            for (int y = 0; y < world.Height; y++)
+            {
+                if (world.GetTile(spawnX, y) != 0)
+                    return y;
+            }
+            return world.Height / 2;
+        }
+
+        private void GenerateFlora(World world)
+        {
+            // --- TREE GENERATION ---
+            for (int worldX = 1; worldX < world.Width - 1; worldX++)
+            {
+                float treeNoise = noiseGen.Get1DNoise(worldX + 5000, 0.3f, 1, 0.5f, 2.0f);
+                if (treeNoise < 0.55f) continue;
+
+                bool tooClose = false;
+                for (int checkX = worldX - 4; checkX < worldX; checkX++)
+                {
+                    float otherNoise = noiseGen.Get1DNoise(checkX + 5000, 0.3f, 1, 0.5f, 2.0f);
+                    if (otherNoise >= 0.55f) { tooClose = true; break; }
+                }
+                if (tooClose) continue;
+
+                int surfaceY = GetSurfaceY(worldX, world.Height);
+                int treeHash = Math.Abs((worldX * 73856093 + worldSeed) % 1000);
+                int trunkHeight = 4 + (treeHash % 4);
+                int shapeType = treeHash % 3;
+                int trunkTopY = surfaceY - trunkHeight;
+
+                for (int ty = surfaceY - 1; ty >= trunkTopY; ty--)
+                    if (world.GetTile(worldX, ty) == 0) world.SetTile(worldX, ty, 6);
+
+                PlaceCanopy(world, worldX, trunkTopY, shapeType);
+            }
+
+            // --- SURFACE DECORATIONS ---
+            for (int worldX = 1; worldX < world.Width - 1; worldX++)
+            {
+                int surfaceY = GetSurfaceY(worldX, world.Height);
+                int decoY = surfaceY - 1;
+                if (decoY < 0 || decoY >= world.Height) continue;
+                if (world.Tiles[worldX, decoY] != 0) continue;
+
+                float decoNoise = noiseGen.Get1DNoise(worldX + 10000, 0.5f, 1, 0.5f, 2.0f);
+                if (decoNoise > 0.2f && decoNoise < 0.65f)
+                    world.Tiles[worldX, decoY] = 9;
+                else if (decoNoise >= 0.65f && decoNoise < 0.75f)
+                    world.Tiles[worldX, decoY] = 10;
+            }
+        }
+
+        private void PlaceCanopy(World world, int baseX, int trunkTopY, int shapeType)
+        {
+            if (shapeType == 0) // Standard
+            {
+                int canopyTop = trunkTopY - 2;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 1 : 2;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                    }
+                }
+            }
+            else if (shapeType == 1) // Tall/narrow
+            {
+                int canopyTop = trunkTopY - 3;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 0 : 1;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                    }
+                }
+            }
+            else // Wide/flat
+            {
+                int canopyTop = trunkTopY - 1;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 2 : 3;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                    }
+                }
+            }
+        }
+    }
+}

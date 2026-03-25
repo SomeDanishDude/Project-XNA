@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+
+namespace Project_XNA
+{
+    public class TreeSystem
+    {
+        private World world;
+        private LightingEngine lighting;
+        public Dictionary<Point, float> SaplingTimers = new Dictionary<Point, float>();
+        public const float SaplingGrowthTime = 60f;
+
+        public TreeSystem(World world, LightingEngine lighting)
+        {
+            this.world = world;
+            this.lighting = lighting;
+        }
+
+        public void UpdateSaplings(float dt, List<ItemEntity> itemEntities)
+        {
+            List<Point> grownSaplings = new List<Point>();
+
+            foreach (var kvp in SaplingTimers)
+            {
+                float newTime = kvp.Value + dt;
+                if (newTime >= SaplingGrowthTime)
+                {
+                    grownSaplings.Add(kvp.Key);
+                }
+            }
+
+            // Update timers (can't modify during foreach)
+            List<Point> keys = new List<Point>(SaplingTimers.Keys);
+            foreach (Point key in keys)
+            {
+                SaplingTimers[key] = SaplingTimers[key] + dt;
+            }
+
+            // Grow completed saplings
+            foreach (Point p in grownSaplings)
+            {
+                SaplingTimers.Remove(p);
+                if (world.GetTile(p.X, p.Y) == 8)
+                    GrowTree(p.X, p.Y, itemEntities);
+            }
+        }
+
+        public void ChopTree(int startX, int startY, List<ItemEntity> itemEntities,
+            Dictionary<Point, int> blockDamage, Dictionary<Point, float> blockDamageTimers)
+        {
+            List<Point> woodBlocks = new List<Point>();
+            List<Point> leafBlocks = new List<Point>();
+
+            // Trace trunk upward
+            int y = startY;
+            while (world.GetTile(startX, y) == 6)
+            {
+                woodBlocks.Add(new Point(startX, y));
+                y--;
+            }
+            // Trace trunk downward
+            y = startY + 1;
+            while (world.GetTile(startX, y) == 6)
+            {
+                woodBlocks.Add(new Point(startX, y));
+                y++;
+            }
+
+            // BFS from top wood blocks to find connected leaves
+            if (woodBlocks.Count > 0)
+            {
+                int topY = int.MaxValue;
+                foreach (Point w in woodBlocks)
+                    if (w.Y < topY) topY = w.Y;
+
+                Queue<Point> queue = new Queue<Point>();
+                HashSet<Point> visited = new HashSet<Point>();
+                int[] dx = { -1, 1, 0, 0 };
+                int[] dy = { 0, 0, -1, 1 };
+
+                foreach (Point w in woodBlocks)
+                {
+                    if (w.Y <= topY + 2)
+                    {
+                        for (int d = 0; d < 4; d++)
+                        {
+                            Point nb = new Point(w.X + dx[d], w.Y + dy[d]);
+                            if (world.GetTile(nb.X, nb.Y) == 7 && !visited.Contains(nb))
+                            {
+                                queue.Enqueue(nb);
+                                visited.Add(nb);
+                            }
+                        }
+                    }
+                }
+
+                HashSet<Point> woodSet = new HashSet<Point>(woodBlocks);
+                while (queue.Count > 0)
+                {
+                    Point cur = queue.Dequeue();
+                    if (Math.Abs(cur.X - startX) > 3 || Math.Abs(cur.Y - topY) > 5) continue;
+
+                    bool foreignTrunk = false;
+                    for (int d = 0; d < 4; d++)
+                    {
+                        Point adj = new Point(cur.X + dx[d], cur.Y + dy[d]);
+                        if (world.GetTile(adj.X, adj.Y) == 6 && !woodSet.Contains(adj))
+                        { foreignTrunk = true; break; }
+                    }
+                    if (foreignTrunk) continue;
+
+                    leafBlocks.Add(cur);
+
+                    for (int d = 0; d < 4; d++)
+                    {
+                        Point nb = new Point(cur.X + dx[d], cur.Y + dy[d]);
+                        if (!visited.Contains(nb) && world.GetTile(nb.X, nb.Y) == 7)
+                        {
+                            visited.Add(nb);
+                            queue.Enqueue(nb);
+                        }
+                    }
+                }
+            }
+
+            // Destroy wood, drop Wood items
+            foreach (Point w in woodBlocks)
+            {
+                world.SetTile(w.X, w.Y, 0);
+                world.PlayerPlacedBlocks.Remove(w);
+                Vector2 dropPos = new Vector2(w.X * world.TileSize + world.TileSize / 2f, w.Y * world.TileSize + world.TileSize / 2f);
+                itemEntities.Add(new ItemEntity(6, dropPos));
+                blockDamage.Remove(w);
+                blockDamageTimers.Remove(w);
+            }
+
+            // Destroy leaves, 10% chance to drop Acorn
+            Random rng = new Random(startX * 1000 + startY);
+            foreach (Point l in leafBlocks)
+            {
+                world.SetTile(l.X, l.Y, 0);
+                world.PlayerPlacedBlocks.Remove(l);
+                blockDamage.Remove(l);
+                blockDamageTimers.Remove(l);
+
+                if (rng.Next(10) == 0)
+                {
+                    Vector2 dropPos = new Vector2(l.X * world.TileSize + world.TileSize / 2f, l.Y * world.TileSize + world.TileSize / 2f);
+                    itemEntities.Add(new ItemEntity(8, dropPos));
+                }
+            }
+        }
+
+        public void GrowTree(int baseX, int baseY, List<ItemEntity> itemEntities)
+        {
+            if (world.GetTile(baseX, baseY) == 8)
+            {
+                world.SetTile(baseX, baseY, 0);
+                world.PlayerPlacedBlocks.Remove(new Point(baseX, baseY));
+            }
+
+            Random rng = new Random(baseX * 73856093 + baseY * 19349663);
+            int trunkHeight = 4 + rng.Next(4);
+            int shapeType = rng.Next(3);
+
+            for (int ty = baseY; ty >= baseY - trunkHeight + 1; ty--)
+            {
+                if (world.GetTile(baseX, ty) == 0)
+                    world.SetTile(baseX, ty, 6);
+            }
+
+            int trunkTopY = baseY - trunkHeight + 1;
+            PlaceCanopy(baseX, trunkTopY, shapeType);
+            lighting.UpdateLighting(baseX, trunkTopY);
+        }
+
+        private void PlaceCanopy(int baseX, int trunkTopY, int shapeType)
+        {
+            if (shapeType == 0)
+            {
+                int canopyTop = trunkTopY - 2;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 1 : 2;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                    }
+                }
+            }
+            else if (shapeType == 1)
+            {
+                int canopyTop = trunkTopY - 3;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 0 : 1;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                    }
+                }
+            }
+            else
+            {
+                int canopyTop = trunkTopY - 1;
+                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                {
+                    int rowWidth = (cy == canopyTop) ? 2 : 3;
+                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
+                    {
+                        if (cx == baseX && cy >= trunkTopY) continue;
+                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                    }
+                }
+            }
+        }
+    }
+}

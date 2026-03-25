@@ -1,0 +1,761 @@
+using System;
+using System.Collections.Generic;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
+using Microsoft.Xna.Framework.Input;
+
+namespace Project_XNA
+{
+    public class MasterControl : Microsoft.Xna.Framework.Game
+    {
+        GraphicsDeviceManager graphics;
+        SpriteBatch spriteBatch;
+
+        // --- TEXTURES ---
+        Texture2D blankTexture;
+        Texture2D dirtTexture;
+        Texture2D circleTexture;
+        Texture2D[] tileTextures;
+        Texture2D[] crackTextures = new Texture2D[3];
+        Texture2D grassTopTexture;
+
+        // --- SUBSYSTEMS ---
+        Camera2D camera;
+        World world;
+        WorldGenerator worldGen;
+        LightingEngine lighting;
+        Player player;
+        PlayerRenderer playerRenderer;
+        DayNightCycle dayNight;
+        Atmosphere atmosphere;
+        ParticleSystem particles;
+        TreeSystem trees;
+        MiningSystem mining;
+        MenuScreens menus;
+        InventoryUI inventoryUI;
+        WorldRenderer worldRenderer;
+        Inventory inventory;
+        List<ItemEntity> itemEntities = new List<ItemEntity>();
+
+        // --- STATE ---
+        GameState currentState = GameState.MainMenu;
+        bool worldInitialized = false;
+        KeyboardState prevKeyboard;
+        MouseState prevMouse;
+        int prevScrollValue;
+
+        // --- INTERACTION ---
+        int targetTileX, targetTileY;
+        bool targetInRange;
+        bool smartCursorEnabled = false;
+
+#if DEBUG
+        bool debugFastTime = false;
+        bool debugOverlayVisible = false;
+        bool debugShowHitbox = false;
+        bool debugParticlesVisible = true;
+        float debugWindOverride = float.NaN;
+        const float debugTimeMultiplier = 12f;
+#endif
+
+        public MasterControl()
+        {
+            graphics = new GraphicsDeviceManager(this);
+            Content.RootDirectory = "Content";
+
+            graphics.PreferredBackBufferWidth = 1280;
+            graphics.PreferredBackBufferHeight = 720;
+
+            Window.AllowUserResizing = true;
+            Window.ClientSizeChanged += new EventHandler<EventArgs>(Window_ClientSizeChanged);
+            this.IsMouseVisible = true;
+        }
+
+        void Window_ClientSizeChanged(object sender, EventArgs e)
+        {
+            if (Window.ClientBounds.Width > 0 && Window.ClientBounds.Height > 0)
+            {
+                graphics.PreferredBackBufferWidth = Window.ClientBounds.Width;
+                graphics.PreferredBackBufferHeight = Window.ClientBounds.Height;
+                graphics.ApplyChanges();
+            }
+        }
+
+        protected override void Initialize()
+        {
+            camera = new Camera2D();
+            camera.Zoom = 1f;
+            inventory = new Inventory(50, 10);
+
+            world = new World(16);
+            dayNight = new DayNightCycle();
+            atmosphere = new Atmosphere();
+            particles = new ParticleSystem();
+            mining = new MiningSystem();
+            player = new Player();
+            playerRenderer = new PlayerRenderer();
+            inventoryUI = new InventoryUI();
+
+            atmosphere.InitMenuMountains();
+            menus = new MenuScreens(dayNight, atmosphere);
+
+            base.Initialize();
+        }
+
+        private void StartNewWorld(int width, int height)
+        {
+            int worldSeed = Math.Abs(DateTime.Now.Millisecond.GetHashCode());
+
+            world.Initialize(width, height);
+            worldGen = new WorldGenerator();
+            worldGen.Generate(world, worldSeed);
+
+            int spawnX = width / 2;
+            int spawnY = worldGen.FindSpawnY(world, spawnX);
+            player.Spawn(spawnX, spawnY, world.TileSize);
+            playerRenderer.InitAppearance(worldSeed);
+
+            lighting = new LightingEngine(world);
+            lighting.RecomputeGlobalLighting();
+
+            trees = new TreeSystem(world, lighting);
+            worldRenderer = new WorldRenderer(world);
+
+            atmosphere.InitClouds(worldSeed, width * world.TileSize);
+            atmosphere.InitMountains(worldSeed, width);
+
+            mining.Clear();
+            particles.Clear();
+            itemEntities.Clear();
+            inventoryUI = new InventoryUI();
+            inventory = new Inventory(50, 10);
+            player.Health = player.MaxHealth;
+
+            worldInitialized = true;
+        }
+
+        protected override void LoadContent()
+        {
+            spriteBatch = new SpriteBatch(GraphicsDevice);
+
+            blankTexture = new Texture2D(GraphicsDevice, 1, 1);
+            blankTexture.SetData(new[] { Color.White });
+
+            int tileSize = 16;
+            dirtTexture = new Texture2D(GraphicsDevice, tileSize, tileSize);
+            Color[] dirtData = new Color[tileSize * tileSize];
+            Color innerColor = new Color(139, 69, 19);
+            Color borderColor = new Color(100, 50, 14);
+            for (int i = 0; i < dirtData.Length; i++)
+            {
+                int x = i % tileSize;
+                int y = i / tileSize;
+                if (x == tileSize - 1 || y == tileSize - 1 || x == 0 || y == 0)
+                    dirtData[i] = borderColor;
+                else
+                    dirtData[i] = innerColor;
+            }
+            dirtTexture.SetData(dirtData);
+
+            Random rand = new Random();
+            for (int s = 0; s < 3; s++)
+            {
+                crackTextures[s] = new Texture2D(GraphicsDevice, tileSize, tileSize);
+                Color[] crackData = new Color[tileSize * tileSize];
+                float crackChance = 0.15f + (s * 0.15f);
+                for (int i = 0; i < crackData.Length; i++)
+                {
+                    if (rand.NextDouble() < crackChance)
+                        crackData[i] = new Color(0, 0, 0, 180);
+                    else
+                        crackData[i] = Color.Transparent;
+                }
+                crackTextures[s].SetData(crackData);
+            }
+
+            int circleSize = 64;
+            circleTexture = new Texture2D(GraphicsDevice, circleSize, circleSize);
+            Color[] circleData = new Color[circleSize * circleSize];
+            float circleRadius = circleSize / 2f;
+            for (int i = 0; i < circleData.Length; i++)
+            {
+                int cx = i % circleSize;
+                int cy = i / circleSize;
+                float dist = (float)Math.Sqrt((cx - circleRadius + 0.5f) * (cx - circleRadius + 0.5f)
+                                            + (cy - circleRadius + 0.5f) * (cy - circleRadius + 0.5f));
+                circleData[i] = dist <= circleRadius ? Color.White : Color.Transparent;
+            }
+            circleTexture.SetData(circleData);
+
+            tileTextures = new Texture2D[11];
+            tileTextures[1] = TryLoadTexture("Tiles/dirt");
+            tileTextures[2] = TryLoadTexture("Tiles/stone");
+            tileTextures[3] = TryLoadTexture("Tiles/copper_ore");
+            tileTextures[4] = TryLoadTexture("Tiles/iron_ore");
+            tileTextures[5] = TryLoadTexture("Tiles/torch");
+            tileTextures[6] = TryLoadTexture("Tiles/wood");
+            tileTextures[7] = TryLoadTexture("Tiles/leaves");
+            grassTopTexture = TryLoadTexture("Tiles/grass_top");
+        }
+
+        private Texture2D TryLoadTexture(string assetName)
+        {
+            try { return Content.Load<Texture2D>(assetName); }
+            catch { return null; }
+        }
+
+        protected override void UnloadContent()
+        {
+            if (blankTexture != null) blankTexture.Dispose();
+            if (dirtTexture != null) dirtTexture.Dispose();
+            for (int i = 0; i < 3; i++)
+                if (crackTextures[i] != null) crackTextures[i].Dispose();
+            if (circleTexture != null) circleTexture.Dispose();
+        }
+
+        // =========================================================
+        //  UPDATE
+        // =========================================================
+        protected override void Update(GameTime gameTime)
+        {
+            KeyboardState keyboard = Keyboard.GetState();
+            MouseState mouse = Mouse.GetState();
+
+            switch (currentState)
+            {
+                case GameState.MainMenu:
+                    UpdateMainMenu(gameTime, keyboard, mouse);
+                    break;
+                case GameState.WorldCreation:
+                    UpdateWorldCreation(gameTime, keyboard, mouse);
+                    break;
+                case GameState.Playing:
+                    UpdatePlaying(gameTime, keyboard, mouse);
+                    break;
+                case GameState.Inventory:
+                    UpdateInventoryState(gameTime, keyboard, mouse);
+                    break;
+                case GameState.Paused:
+                    UpdatePaused(gameTime, keyboard, mouse);
+                    break;
+            }
+
+            prevKeyboard = keyboard;
+            prevMouse = mouse;
+            base.Update(gameTime);
+        }
+
+        private void UpdateMainMenu(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
+        {
+            float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            MenuAction action = menus.UpdateMainMenu(dt, vpW, vpH, mouse, prevMouse);
+            if (action == MenuAction.CreateWorld) currentState = GameState.WorldCreation;
+            else if (action == MenuAction.Exit) this.Exit();
+        }
+
+        private void UpdateWorldCreation(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
+        {
+            float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            MenuAction action = menus.UpdateWorldCreation(dt, vpW, vpH, mouse, prevMouse, keyboard, prevKeyboard);
+            if (action == MenuAction.CreateWorld)
+            {
+                int w, h;
+                menus.GetSelectedWorldDimensions(out w, out h);
+                StartNewWorld(w, h);
+                currentState = GameState.Playing;
+            }
+            else if (action == MenuAction.Back)
+                currentState = GameState.MainMenu;
+        }
+
+        private void UpdatePaused(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
+        {
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            MenuAction action = menus.UpdatePaused(vpW, vpH, mouse, prevMouse, keyboard, prevKeyboard);
+            if (action == MenuAction.Resume) currentState = GameState.Playing;
+            else if (action == MenuAction.SaveAndQuit)
+            {
+                worldInitialized = false;
+                currentState = GameState.MainMenu;
+            }
+        }
+
+        private void UpdateInventoryState(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
+        {
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            bool shouldClose = inventoryUI.UpdateInventory(keyboard, prevKeyboard, mouse, prevMouse, inventory, vpW, vpH);
+            if (shouldClose)
+                currentState = GameState.Playing;
+        }
+
+        private void UpdatePlaying(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
+        {
+            // --- STATE TRANSITIONS ---
+            if (keyboard.IsKeyDown(Keys.Escape) && !prevKeyboard.IsKeyDown(Keys.Escape))
+            {
+                currentState = GameState.Paused;
+                return;
+            }
+            if (keyboard.IsKeyDown(Keys.I) && !prevKeyboard.IsKeyDown(Keys.I))
+            {
+                currentState = GameState.Inventory;
+                return;
+            }
+
+            float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+
+            // --- DAY/NIGHT CYCLE ---
+            float timeMultiplier = 1f;
+#if DEBUG
+            if (debugFastTime) timeMultiplier = debugTimeMultiplier;
+#endif
+            dayNight.Update(dt, timeMultiplier);
+            lighting.SetSunlightLevel(dayNight.GetSunlightLevel());
+
+#if DEBUG
+            // --- DEBUG KEYS ---
+            if (keyboard.IsKeyDown(Keys.F1) && !prevKeyboard.IsKeyDown(Keys.F1))
+                debugFastTime = !debugFastTime;
+            if (keyboard.IsKeyDown(Keys.F2) && !prevKeyboard.IsKeyDown(Keys.F2))
+            {
+                dayNight.TimeOfDay += 1f;
+                if (dayNight.TimeOfDay >= 24f) dayNight.TimeOfDay -= 24f;
+            }
+            if (keyboard.IsKeyDown(Keys.F3) && !prevKeyboard.IsKeyDown(Keys.F3))
+                debugOverlayVisible = !debugOverlayVisible;
+            if (keyboard.IsKeyDown(Keys.F4) && !prevKeyboard.IsKeyDown(Keys.F4))
+            {
+                if (targetInRange && world.GetTile(targetTileX, targetTileY) == 0)
+                    trees.GrowTree(targetTileX, targetTileY, itemEntities);
+            }
+            if (keyboard.IsKeyDown(Keys.F6) && !prevKeyboard.IsKeyDown(Keys.F6))
+                playerRenderer.RandomizeColors();
+            if (keyboard.IsKeyDown(Keys.F7) && !prevKeyboard.IsKeyDown(Keys.F7))
+                debugShowHitbox = !debugShowHitbox;
+            if (keyboard.IsKeyDown(Keys.F8) && !prevKeyboard.IsKeyDown(Keys.F8))
+                debugParticlesVisible = !debugParticlesVisible;
+            if (keyboard.IsKeyDown(Keys.F9) && !prevKeyboard.IsKeyDown(Keys.F9))
+            {
+                if (float.IsNaN(debugWindOverride)) debugWindOverride = 1f;
+                else if (debugWindOverride >= 1f) debugWindOverride = -1f;
+                else debugWindOverride = float.NaN;
+            }
+#endif
+
+            // --- PLAYER MOVEMENT ---
+            player.Update(keyboard, dt, world);
+            playerRenderer.UpdateAnimation(dt, Math.Abs(player.Velocity.X), player.IsGrounded);
+
+            // --- CAMERA ---
+            camera.Position = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
+
+            // Smart cursor toggle
+            if (keyboard.IsKeyDown(Keys.LeftControl) && prevKeyboard.IsKeyUp(Keys.LeftControl))
+                smartCursorEnabled = !smartCursorEnabled;
+
+            // Mouse to world coordinates
+            Vector2 mouseWorldPos = camera.ScreenToWorld(new Vector2(mouse.X, mouse.Y), GraphicsDevice.Viewport);
+            int tileSize = world.TileSize;
+            targetTileX = (int)Math.Floor(mouseWorldPos.X / tileSize);
+            targetTileY = (int)Math.Floor(mouseWorldPos.Y / tileSize);
+
+            Vector2 playerCenter = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
+
+            // --- SMART CURSOR ---
+            if (smartCursorEnabled)
+            {
+                int pX = (int)Math.Floor(playerCenter.X / tileSize);
+                int pTopY = (int)Math.Floor((float)player.Bounds.Top / tileSize);
+                int pBottomY = (int)Math.Floor((float)(player.Bounds.Bottom - 1) / tileSize);
+                int pLeftX = (int)Math.Floor((float)player.Bounds.Left / tileSize);
+                int pRightX = (int)Math.Floor((float)(player.Bounds.Right - 1) / tileSize);
+
+                float dX = mouseWorldPos.X - playerCenter.X;
+                float dY = mouseWorldPos.Y - playerCenter.Y;
+
+                int bestX = -1, bestY = -1;
+                float bestScore = float.MaxValue;
+
+                for (int ox = -6; ox <= 6; ox++)
+                {
+                    for (int oy = -6; oy <= 6; oy++)
+                    {
+                        int cx = pX + ox;
+                        int cy = pTopY + oy;
+
+                        if (world.GetTile(cx, cy) != 0)
+                        {
+                            float blockWorldX = cx * tileSize + tileSize / 2f;
+                            float blockWorldY = cy * tileSize + tileSize / 2f;
+                            float distToPlayer = Vector2.Distance(playerCenter, new Vector2(blockWorldX, blockWorldY));
+
+                            if (distToPlayer <= 5.5f * tileSize)
+                            {
+                                float score = Vector2.Distance(mouseWorldPos, new Vector2(blockWorldX, blockWorldY));
+
+                                if (Math.Abs(dX) > Math.Abs(dY))
+                                {
+                                    if (Math.Sign(cx - pX) == Math.Sign(dX) && cx != pX)
+                                    {
+                                        if (cy >= pTopY && cy <= pBottomY)
+                                        {
+                                            score -= 1000f;
+                                            score += Math.Abs(cx - pX) * 10f;
+                                            if (cy == pTopY) score -= 5f;
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    if (Math.Sign(cy - pTopY) == Math.Sign(dY) && cy != pTopY)
+                                    {
+                                        if (cx >= pLeftX && cx <= pRightX)
+                                        {
+                                            score -= 1000f;
+                                            score += Math.Abs(cy - pTopY) * 10f;
+                                        }
+                                    }
+                                }
+
+                                if (score < bestScore)
+                                {
+                                    bestScore = score;
+                                    bestX = cx;
+                                    bestY = cy;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (bestX != -1)
+                {
+                    targetTileX = bestX;
+                    targetTileY = bestY;
+                }
+            }
+
+            // --- RANGE CHECK ---
+            Vector2 targetCenter = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
+            float distToTarget = Vector2.Distance(playerCenter, targetCenter);
+            targetInRange = distToTarget <= (5.5f * tileSize);
+
+            // --- MINING COOLDOWN ---
+            if (mining.MiningCooldown > 0)
+                mining.MiningCooldown -= dt;
+
+            // --- INTERACTION ---
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+            if (targetInRange && !inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH))
+            {
+                if (mouse.LeftButton == ButtonState.Pressed)
+                {
+                    int blockId = world.GetTile(targetTileX, targetTileY);
+                    if (blockId != 0 && mining.MiningCooldown <= 0)
+                    {
+                        bool destroyed = mining.DamageTile(targetTileX, targetTileY, blockId);
+                        mining.MiningCooldown = mining.PickaxeCooldownMax;
+
+                        if (destroyed)
+                        {
+                            if (blockId == 6) // Wood: chop entire tree
+                            {
+                                trees.ChopTree(targetTileX, targetTileY, itemEntities,
+                                    mining.BlockDamage, mining.BlockDamageTimers);
+                            }
+                            else
+                            {
+                                world.SetTile(targetTileX, targetTileY, 0);
+                                world.PlayerPlacedBlocks.Remove(new Point(targetTileX, targetTileY));
+
+                                if (blockId != 7 && blockId != 9 && blockId != 10)
+                                {
+                                    Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
+                                    itemEntities.Add(new ItemEntity(blockId, dropPos));
+                                }
+                                else if (blockId == 7)
+                                {
+                                    Random rng = new Random(targetTileX * 1000 + targetTileY);
+                                    if (rng.Next(10) == 0)
+                                    {
+                                        Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
+                                        itemEntities.Add(new ItemEntity(8, dropPos));
+                                    }
+                                }
+                            }
+
+                            mining.RemoveDamage(targetTileX, targetTileY);
+                            lighting.UpdateLighting(targetTileX, targetTileY);
+                        }
+                    }
+                }
+                else if (mouse.RightButton == ButtonState.Pressed)
+                {
+                    bool hasAdjacentBlock = world.IsTileSolidAt(targetTileX - 1, targetTileY)
+                                         || world.IsTileSolidAt(targetTileX + 1, targetTileY)
+                                         || world.IsTileSolidAt(targetTileX, targetTileY - 1)
+                                         || world.IsTileSolidAt(targetTileX, targetTileY + 1);
+
+                    int existingTile = world.GetTile(targetTileX, targetTileY);
+                    bool canPlace = existingTile == 0 || existingTile == 9 || existingTile == 10;
+                    if (canPlace && hasAdjacentBlock && mining.MiningCooldown <= 0)
+                    {
+                        Rectangle blockRect = new Rectangle(targetTileX * tileSize, targetTileY * tileSize, tileSize, tileSize);
+                        if (!blockRect.Intersects(player.Bounds))
+                        {
+                            Item selected = inventory.GetSelectedItem();
+                            if (!selected.IsEmpty)
+                            {
+                                int placedId = selected.ID;
+
+                                if (placedId == 8)
+                                {
+                                    int below = world.GetTile(targetTileX, targetTileY + 1);
+                                    bool onDirt = (below == 1);
+                                    bool hasSpace = true;
+                                    for (int checkY = targetTileY - 1; checkY >= targetTileY - 7; checkY--)
+                                    {
+                                        if (world.GetTile(targetTileX, checkY) != 0) { hasSpace = false; break; }
+                                    }
+                                    if (!onDirt || !hasSpace) goto skipPlace;
+                                }
+
+                                inventory.ConsumeSelected();
+                                world.SetTile(targetTileX, targetTileY, placedId);
+                                world.PlayerPlacedBlocks.Add(new Point(targetTileX, targetTileY));
+                                mining.MiningCooldown = mining.PickaxeCooldownMax;
+
+                                if (placedId == 8)
+                                    trees.SaplingTimers[new Point(targetTileX, targetTileY)] = TreeSystem.SaplingGrowthTime;
+
+                                lighting.UpdateLighting(targetTileX, targetTileY);
+                            skipPlace:;
+                            }
+                        }
+                    }
+                }
+            }
+            else
+            {
+                if (mouse.LeftButton == ButtonState.Released && mouse.RightButton == ButtonState.Released)
+                    mining.MiningCooldown = 0;
+            }
+
+            // --- BLOCK DAMAGE DECAY ---
+            mining.DecayDamage(dt);
+
+            // --- SAPLING GROWTH ---
+            trees.UpdateSaplings(dt, itemEntities);
+
+            // --- HOTBAR ---
+            Keys[] numKeys = new Keys[] { Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9, Keys.D0 };
+            for (int i = 0; i < numKeys.Length; i++)
+            {
+                if (keyboard.IsKeyDown(numKeys[i]) && prevKeyboard.IsKeyUp(numKeys[i]))
+                    inventory.SelectedSlot = i;
+            }
+
+            int scrollDelta = mouse.ScrollWheelValue - prevScrollValue;
+            if (keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl))
+            {
+                if (scrollDelta > 0) camera.Zoom = MathHelper.Clamp(camera.Zoom + 0.25f, 0.5f, 4f);
+                else if (scrollDelta < 0) camera.Zoom = MathHelper.Clamp(camera.Zoom - 0.25f, 0.5f, 4f);
+            }
+            else
+            {
+                if (scrollDelta > 0)
+                {
+                    inventory.SelectedSlot--;
+                    if (inventory.SelectedSlot < 0) inventory.SelectedSlot = inventory.HotbarSize - 1;
+                }
+                else if (scrollDelta < 0)
+                {
+                    inventory.SelectedSlot++;
+                    if (inventory.SelectedSlot >= inventory.HotbarSize) inventory.SelectedSlot = 0;
+                }
+            }
+            prevScrollValue = mouse.ScrollWheelValue;
+
+            // T key: convert 1 dirt to 1 torch (legacy hack)
+            if (keyboard.IsKeyDown(Keys.T) && prevKeyboard.IsKeyUp(Keys.T))
+            {
+                Item sel = inventory.Slots[inventory.SelectedSlot];
+                if (sel.ID == 1 && sel.StackCount > 0)
+                {
+                    inventory.Slots[inventory.SelectedSlot].StackCount--;
+                    if (inventory.Slots[inventory.SelectedSlot].StackCount <= 0)
+                        inventory.Slots[inventory.SelectedSlot] = Item.Empty;
+                    inventory.AddItem(5, 1);
+                }
+            }
+
+            // Hotbar click
+            int clickedSlot = inventoryUI.GetClickedHotbarSlot(mouse, inventory, vpW, vpH);
+            if (clickedSlot >= 0 && mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released)
+                inventory.SelectedSlot = clickedSlot;
+
+            // --- ITEM ENTITIES ---
+            for (int i = itemEntities.Count - 1; i >= 0; i--)
+            {
+                itemEntities[i].Update(dt, player.Bounds);
+
+                ItemEntity ie = itemEntities[i];
+                int tileAtFeetX = (int)Math.Floor(ie.Position.X / tileSize);
+                int tileAtFeetY = (int)Math.Floor((ie.Position.Y + 4) / tileSize);
+
+                if (BlockProperties.IsBlockSolid(world.GetTile(tileAtFeetX, tileAtFeetY)))
+                {
+                    ie.Position.Y = tileAtFeetY * tileSize - 4;
+                    ie.Velocity.Y = 0;
+                    ie.Velocity.X *= 0.8f;
+                }
+
+                int tileAtSideX = (int)Math.Floor((ie.Position.X + Math.Sign(ie.Velocity.X) * 4) / tileSize);
+                int tileAtSideY = (int)Math.Floor(ie.Position.Y / tileSize);
+                if (BlockProperties.IsBlockSolid(world.GetTile(tileAtSideX, tileAtSideY)))
+                    ie.Velocity.X = -ie.Velocity.X * 0.5f;
+
+                if (ie.Collected)
+                {
+                    inventory.AddItem(ie.ItemID, 1);
+                    itemEntities.RemoveAt(i);
+                }
+                else if (ie.Despawned)
+                {
+                    itemEntities.RemoveAt(i);
+                }
+            }
+
+            // --- ATMOSPHERE ---
+            atmosphere.Update(dt);
+            atmosphere.UpdateClouds(dt, world.Width, world.TileSize);
+            particles.Update(dt, atmosphere.WindSpeed);
+
+#if DEBUG
+            if (!float.IsNaN(debugWindOverride))
+                atmosphere.WindSpeed = debugWindOverride;
+#endif
+        }
+
+        // =========================================================
+        //  DRAW
+        // =========================================================
+        protected override void Draw(GameTime gameTime)
+        {
+            switch (currentState)
+            {
+                case GameState.MainMenu:
+                    DrawMainMenu(gameTime);
+                    break;
+                case GameState.WorldCreation:
+                    DrawWorldCreation(gameTime);
+                    break;
+                case GameState.Playing:
+                    DrawPlayingFull(gameTime);
+                    break;
+                case GameState.Inventory:
+                    DrawInventoryState(gameTime);
+                    break;
+                case GameState.Paused:
+                    DrawPausedState(gameTime);
+                    break;
+            }
+            base.Draw(gameTime);
+        }
+
+        private void DrawMainMenu(GameTime gameTime)
+        {
+            Color skyColor = dayNight.GetSkyColor();
+            GraphicsDevice.Clear(skyColor);
+
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            menus.DrawMainMenu(spriteBatch, blankTexture, vpW, vpH);
+        }
+
+        private void DrawWorldCreation(GameTime gameTime)
+        {
+            Color skyColor = dayNight.GetSkyColor();
+            GraphicsDevice.Clear(skyColor);
+
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            menus.DrawWorldCreation(spriteBatch, blankTexture, vpW, vpH);
+        }
+
+        private void DrawPlayingFull(GameTime gameTime)
+        {
+            if (!worldInitialized) return;
+
+            bool showHitbox = false;
+            bool showParticles = true;
+#if DEBUG
+            showHitbox = debugShowHitbox;
+            showParticles = debugParticlesVisible;
+#endif
+
+            worldRenderer.DrawWorld(spriteBatch, blankTexture, tileTextures,
+                grassTopTexture, circleTexture, crackTextures,
+                GraphicsDevice, camera, player, playerRenderer,
+                dayNight, atmosphere, particles, mining, inventory, itemEntities,
+                targetTileX, targetTileY, targetInRange, smartCursorEnabled,
+                showHitbox, showParticles, gameTime);
+
+            // HUD layer (screen space)
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
+            inventoryUI.DrawHUD(spriteBatch, blankTexture, inventory, player.Health, player.MaxHealth, dayNight.TimeOfDay, vpW, vpH);
+
+#if DEBUG
+            if (debugOverlayVisible)
+            {
+                worldRenderer.DrawDebugOverlay(spriteBatch, blankTexture, gameTime,
+                    player, dayNight, atmosphere, particles, world, trees,
+                    debugFastTime, debugShowHitbox, debugParticlesVisible, debugWindOverride);
+            }
+#endif
+            spriteBatch.End();
+        }
+
+        private void DrawInventoryState(GameTime gameTime)
+        {
+            // Draw frozen game behind
+            DrawPlayingFull(gameTime);
+
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+            MouseState mouse = Mouse.GetState();
+
+            // DrawInventory handles its own dark overlay
+            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
+            inventoryUI.DrawInventory(spriteBatch, blankTexture, mouse, inventory, vpW, vpH);
+            spriteBatch.End();
+        }
+
+        private void DrawPausedState(GameTime gameTime)
+        {
+            // Draw frozen game behind
+            DrawPlayingFull(gameTime);
+
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            // DrawPaused handles its own dark overlay + buttons
+            menus.DrawPaused(spriteBatch, blankTexture, vpW, vpH);
+        }
+    }
+}

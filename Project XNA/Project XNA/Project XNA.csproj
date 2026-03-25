@@ -109,13 +109,30 @@
   <ItemGroup>
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Program.cs" />
-    <Compile Include="Game1.cs" />
+    <Compile Include="MasterControl.cs" />
     <Compile Include="Camera2D.cs" />
     <Compile Include="NoiseGenerator.cs" />
-    <Compile Include="Chunk.cs" />
     <Compile Include="Item.cs" />
     <Compile Include="Inventory.cs" />
     <Compile Include="ItemEntity.cs" />
+    <Compile Include="GameState.cs" />
+    <Compile Include="PixelFont.cs" />
+    <Compile Include="Recipe.cs" />
+    <Compile Include="CraftingSystem.cs" />
+    <Compile Include="World.cs" />
+    <Compile Include="Player.cs" />
+    <Compile Include="PlayerRenderer.cs" />
+    <Compile Include="LightingEngine.cs" />
+    <Compile Include="WorldGenerator.cs" />
+    <Compile Include="TreeSystem.cs" />
+    <Compile Include="BlockProperties.cs" />
+    <Compile Include="DayNightCycle.cs" />
+    <Compile Include="Atmosphere.cs" />
+    <Compile Include="ParticleSystem.cs" />
+    <Compile Include="MiningSystem.cs" />
+    <Compile Include="MenuScreens.cs" />
+    <Compile Include="InventoryUI.cs" />
+    <Compile Include="WorldRenderer.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Game.ico" />
