@@ -361,5 +361,122 @@ namespace Project_XNA
             width = widths[SelectedWorldSize];
             height = heights[SelectedWorldSize];
         }
+
+        // ===== SETTINGS =====
+
+        public MenuAction UpdateSettings(int vpW, int vpH, MouseState mouse, MouseState prevMouse,
+            KeyboardState keyboard, KeyboardState prevKeyboard,
+            ref float cameraZoom, ref bool particlesVisible)
+        {
+            if (keyboard.IsKeyDown(Keys.Escape) && !prevKeyboard.IsKeyDown(Keys.Escape))
+                return MenuAction.Back;
+
+            int btnW = 240, btnH = 44, btnGap = 60;
+            int btnX = (vpW - btnW) / 2;
+            int btnStartY = (int)(vpH * 0.35f);
+
+            HoveredButton = -1;
+            // 4 hit targets: Zoom Left, Zoom Right, Particles Toggle, Back
+            Rectangle zoomLeftRect = new Rectangle(btnX, btnStartY, btnW / 2 - 4, btnH);
+            Rectangle zoomRightRect = new Rectangle(btnX + btnW / 2 + 4, btnStartY, btnW / 2 - 4, btnH);
+            Rectangle particleRect = new Rectangle(btnX, btnStartY + btnGap, btnW, btnH);
+            Rectangle backRect = new Rectangle(btnX, btnStartY + btnGap * 3, btnW, btnH);
+
+            if (zoomLeftRect.Contains(mouse.X, mouse.Y)) HoveredButton = 0;
+            else if (zoomRightRect.Contains(mouse.X, mouse.Y)) HoveredButton = 1;
+            else if (particleRect.Contains(mouse.X, mouse.Y)) HoveredButton = 2;
+            else if (backRect.Contains(mouse.X, mouse.Y)) HoveredButton = 3;
+
+            if (mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released)
+            {
+                if (HoveredButton == 0)
+                    cameraZoom = MathHelper.Clamp(cameraZoom - GameConfig.Camera.ZoomStep, GameConfig.Camera.MinZoom, GameConfig.Camera.MaxZoom);
+                else if (HoveredButton == 1)
+                    cameraZoom = MathHelper.Clamp(cameraZoom + GameConfig.Camera.ZoomStep, GameConfig.Camera.MinZoom, GameConfig.Camera.MaxZoom);
+                else if (HoveredButton == 2)
+                    particlesVisible = !particlesVisible;
+                else if (HoveredButton == 3)
+                    return MenuAction.Back;
+            }
+
+            return MenuAction.None;
+        }
+
+        public void DrawSettings(SpriteBatch spriteBatch, Texture2D blankTexture, int vpW, int vpH,
+            float cameraZoom, bool particlesVisible)
+        {
+            // Dark overlay
+            spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
+            spriteBatch.Draw(blankTexture, new Rectangle(0, 0, vpW, vpH), new Color(0, 0, 0, 180));
+
+            // Title
+            string title = "SETTINGS";
+            int titleW = PixelFont.MeasureText(title, 3);
+            PixelFont.DrawText(spriteBatch, blankTexture, title, (vpW - titleW) / 2, (int)(vpH * 0.18f), 3, Color.White, Color.Black);
+
+            int btnW = 240, btnH = 44, btnGap = 60;
+            int btnX = (vpW - btnW) / 2;
+            int btnStartY = (int)(vpH * 0.35f);
+
+            // --- ZOOM ROW ---
+            // Zoom label
+            string zoomLabel = "ZOOM";
+            int labelW = PixelFont.MeasureText(zoomLabel, 2);
+            PixelFont.DrawText(spriteBatch, blankTexture, zoomLabel, (vpW - labelW) / 2, btnStartY - 24, 2, Color.Gray, Color.Black);
+
+            // Left button (<)
+            int halfW = btnW / 2 - 4;
+            bool hoverLeft = (HoveredButton == 0);
+            Color bgLeft = hoverLeft ? new Color(60, 60, 100, 220) : new Color(30, 30, 60, 200);
+            Color borderLeft = hoverLeft ? Color.Yellow : new Color(120, 120, 120, 200);
+            DrawButton(spriteBatch, blankTexture, btnX, btnStartY, halfW, btnH, "<", 2, bgLeft, borderLeft);
+
+            // Zoom value display
+            string zoomText = ((int)(cameraZoom * 100)).ToString() + ".";
+            // Format as X.XXX
+            zoomText = cameraZoom.ToString("0.00") + "X";
+            int valW = PixelFont.MeasureText(zoomText, 2);
+            // Don't draw in button area, use a gap
+            // Right button (>)
+            bool hoverRight = (HoveredButton == 1);
+            Color bgRight = hoverRight ? new Color(60, 60, 100, 220) : new Color(30, 30, 60, 200);
+            Color borderRight = hoverRight ? Color.Yellow : new Color(120, 120, 120, 200);
+            DrawButton(spriteBatch, blankTexture, btnX + btnW / 2 + 4, btnStartY, halfW, btnH, ">", 2, bgRight, borderRight);
+
+            // Zoom value centered between buttons
+            PixelFont.DrawText(spriteBatch, blankTexture, zoomText, (vpW - valW) / 2, btnStartY + (btnH - PixelFont.CharH * 2) / 2, 2, Color.White, Color.Black);
+
+            // --- PARTICLES ROW ---
+            int partY = btnStartY + btnGap;
+            string partText = "PARTICLES: " + (particlesVisible ? "ON" : "OFF");
+            bool hoverPart = (HoveredButton == 2);
+            Color bgPart = hoverPart ? new Color(60, 60, 100, 220) : new Color(30, 30, 60, 200);
+            Color borderPart = hoverPart ? Color.Yellow : new Color(120, 120, 120, 200);
+            DrawButton(spriteBatch, blankTexture, btnX, partY, btnW, btnH, partText, 2, bgPart, borderPart);
+
+            // --- BACK BUTTON ---
+            int backY = btnStartY + btnGap * 3;
+            bool hoverBack = (HoveredButton == 3);
+            Color bgBack = hoverBack ? new Color(60, 60, 100, 220) : new Color(30, 30, 60, 200);
+            Color borderBack = hoverBack ? Color.Yellow : new Color(120, 120, 120, 200);
+            DrawButton(spriteBatch, blankTexture, btnX, backY, btnW, btnH, "BACK", 2, bgBack, borderBack);
+
+            spriteBatch.End();
+        }
+
+        private void DrawButton(SpriteBatch sb, Texture2D tex, int x, int y, int w, int h,
+            string label, int textScale, Color bgColor, Color borderColor)
+        {
+            sb.Draw(tex, new Rectangle(x, y, w, h), bgColor);
+            sb.Draw(tex, new Rectangle(x, y, w, 2), borderColor);
+            sb.Draw(tex, new Rectangle(x, y + h - 2, w, 2), borderColor);
+            sb.Draw(tex, new Rectangle(x, y, 2, h), borderColor);
+            sb.Draw(tex, new Rectangle(x + w - 2, y, 2, h), borderColor);
+
+            int textW = PixelFont.MeasureText(label, textScale);
+            int textX = x + (w - textW) / 2;
+            int textY = y + (h - PixelFont.CharH * textScale) / 2;
+            PixelFont.DrawText(sb, tex, label, textX, textY, textScale, Color.White, Color.Black);
+        }
     }
 }

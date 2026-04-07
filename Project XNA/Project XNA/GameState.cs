@@ -6,6 +6,7 @@ namespace Project_XNA
         WorldCreation,
         Playing,
         Inventory,
-        Paused
+        Paused,
+        Settings
     }
 }

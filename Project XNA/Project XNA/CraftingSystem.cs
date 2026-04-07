@@ -8,28 +8,28 @@ namespace Project_XNA
         {
             // Hand crafting (RequiredStation = 0)
             new Recipe {
-                InputIDs = new[] { 6 }, InputCounts = new[] { 1 },
-                OutputID = 5, OutputCount = 4, RequiredStation = 0
+                InputIDs = new[] { BlockID.Wood }, InputCounts = new[] { 1 },
+                OutputID = BlockID.Torch, OutputCount = 4, RequiredStation = BlockID.Air
             }, // 1 Wood -> 4 Torches
 
             new Recipe {
-                InputIDs = new[] { 6 }, InputCounts = new[] { 5 },
-                OutputID = 12, OutputCount = 1, RequiredStation = 0
+                InputIDs = new[] { BlockID.Wood }, InputCounts = new[] { 5 },
+                OutputID = BlockID.Workbench, OutputCount = 1, RequiredStation = BlockID.Air
             }, // 5 Wood -> 1 Workbench
 
             new Recipe {
-                InputIDs = new[] { 6 }, InputCounts = new[] { 1 },
-                OutputID = 11, OutputCount = 4, RequiredStation = 0
+                InputIDs = new[] { BlockID.Wood }, InputCounts = new[] { 1 },
+                OutputID = BlockID.Platform, OutputCount = 4, RequiredStation = BlockID.Air
             }, // 1 Wood -> 4 Wood Platforms
 
             new Recipe {
-                InputIDs = new[] { 2, 6 }, InputCounts = new[] { 1, 1 },
-                OutputID = 5, OutputCount = 8, RequiredStation = 12
+                InputIDs = new[] { BlockID.Stone, BlockID.Wood }, InputCounts = new[] { 1, 1 },
+                OutputID = BlockID.Torch, OutputCount = 8, RequiredStation = BlockID.Workbench
             }, // 1 Stone + 1 Wood -> 8 Torches (at workbench)
 
             new Recipe {
-                InputIDs = new[] { 1 }, InputCounts = new[] { 1 },
-                OutputID = 13, OutputCount = 4, RequiredStation = 0
+                InputIDs = new[] { BlockID.Dirt }, InputCounts = new[] { 1 },
+                OutputID = BlockID.DirtWall, OutputCount = 4, RequiredStation = BlockID.Air
             }, // 1 Dirt -> 4 Dirt Walls
         };
 
@@ -46,7 +46,7 @@ namespace Project_XNA
                 Recipe recipe = AllRecipes[r];
 
                 // Check station requirement
-                if (recipe.RequiredStation != 0 && recipe.RequiredStation != station)
+                if (recipe.RequiredStation != BlockID.Air && recipe.RequiredStation != station)
                     continue;
 
                 // Check all ingredients

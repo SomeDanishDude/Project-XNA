@@ -42,7 +42,7 @@ namespace Project_XNA
             // Phase 3: Seed torches
             for (int x = 0; x < world.Width; x++)
                 for (int y = 0; y < world.Height; y++)
-                    if (world.Tiles[x, y] == 5)
+                    if (world.Tiles[x, y] == BlockID.Torch)
                         world.Light[x, y] = (byte)GameConfig.Lighting.MaxLightLevel;
 
             // Phase 4: BFS spread over entire world
@@ -147,7 +147,7 @@ namespace Project_XNA
             // Phase 3: Re-seed torches
             for (int x = centerX - radius; x <= centerX + radius; x++)
                 for (int y = centerY - radius; y <= centerY + radius; y++)
-                    if (world.GetTile(x, y) == 5)
+                    if (world.GetTile(x, y) == BlockID.Torch)
                         world.SetLight(x, y, 15);
 
             // Phase 4: BFS spread

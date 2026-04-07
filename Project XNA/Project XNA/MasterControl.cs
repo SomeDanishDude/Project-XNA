@@ -39,8 +39,10 @@ namespace Project_XNA
 
         // --- STATE ---
         GameState currentState = GameState.MainMenu;
+        GameState previousState = GameState.MainMenu;
         bool worldInitialized = false;
         int currentWorldSeed;
+        bool particlesVisible = true;
         KeyboardState prevKeyboard;
         MouseState prevMouse;
         int prevScrollValue;
@@ -294,6 +296,9 @@ namespace Project_XNA
                 case GameState.Paused:
                     UpdatePaused(gameTime, keyboard, mouse);
                     break;
+                case GameState.Settings:
+                    UpdateSettings(keyboard, mouse);
+                    break;
             }
 
             prevKeyboard = keyboard;
@@ -314,6 +319,11 @@ namespace Project_XNA
                 currentState = GameState.Playing;
             }
             else if (action == MenuAction.CreateWorld) currentState = GameState.WorldCreation;
+            else if (action == MenuAction.Settings)
+            {
+                previousState = GameState.MainMenu;
+                currentState = GameState.Settings;
+            }
             else if (action == MenuAction.Exit) this.Exit();
         }
 
@@ -342,6 +352,11 @@ namespace Project_XNA
 
             MenuAction action = menus.UpdatePaused(vpW, vpH, mouse, prevMouse, keyboard, prevKeyboard);
             if (action == MenuAction.Resume) currentState = GameState.Playing;
+            else if (action == MenuAction.Settings)
+            {
+                previousState = GameState.Paused;
+                currentState = GameState.Settings;
+            }
             else if (action == MenuAction.SaveAndQuit)
             {
                 SaveManager.Save(world, currentWorldSeed, player, inventory,
@@ -349,6 +364,20 @@ namespace Project_XNA
                 worldInitialized = false;
                 currentState = GameState.MainMenu;
             }
+        }
+
+        private void UpdateSettings(KeyboardState keyboard, MouseState mouse)
+        {
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+            float zoom = camera.Zoom;
+
+            MenuAction action = menus.UpdateSettings(vpW, vpH, mouse, prevMouse,
+                keyboard, prevKeyboard, ref zoom, ref particlesVisible);
+            camera.Zoom = zoom;
+
+            if (action == MenuAction.Back)
+                currentState = previousState;
         }
 
         private void UpdateInventoryState(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
@@ -398,7 +427,7 @@ namespace Project_XNA
                 debugOverlayVisible = !debugOverlayVisible;
             if (keyboard.IsKeyDown(Keys.F4) && !prevKeyboard.IsKeyDown(Keys.F4))
             {
-                if (targetInRange && world.GetTile(targetTileX, targetTileY) == 0)
+                if (targetInRange && world.GetTile(targetTileX, targetTileY) == BlockID.Air)
                     trees.GrowTree(targetTileX, targetTileY, itemEntities);
             }
             if (keyboard.IsKeyDown(Keys.F6) && !prevKeyboard.IsKeyDown(Keys.F6))
@@ -525,35 +554,35 @@ namespace Project_XNA
                 if (mouse.LeftButton == ButtonState.Pressed)
                 {
                     int blockId = world.GetTile(targetTileX, targetTileY);
-                    if (blockId != 0 && mining.MiningCooldown <= 0)
+                    if (blockId != BlockID.Air && mining.MiningCooldown <= 0)
                     {
                         bool destroyed = mining.DamageTile(targetTileX, targetTileY, blockId);
                         mining.MiningCooldown = mining.PickaxeCooldownMax;
 
                         if (destroyed)
                         {
-                            if (blockId == 6) // Wood: chop entire tree
+                            if (blockId == BlockID.Wood) // Chop entire tree
                             {
                                 trees.ChopTree(targetTileX, targetTileY, itemEntities,
                                     mining.BlockDamage, mining.BlockDamageTimers);
                             }
                             else
                             {
-                                world.SetTile(targetTileX, targetTileY, 0);
+                                world.SetTile(targetTileX, targetTileY, BlockID.Air);
                                 world.PlayerPlacedBlocks.Remove(new Point(targetTileX, targetTileY));
 
-                                if (blockId != 7 && blockId != 9 && blockId != 10)
+                                if (blockId != BlockID.Leaves && blockId != BlockID.TallGrass && blockId != BlockID.Flower)
                                 {
                                     Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
                                     itemEntities.Add(new ItemEntity(blockId, dropPos));
                                 }
-                                else if (blockId == 7)
+                                else if (blockId == BlockID.Leaves)
                                 {
                                     Random rng = new Random(targetTileX * 1000 + targetTileY);
-                                    if (rng.Next(10) == 0)
+                                    if (rng.Next(GameConfig.Trees.AcornDropChance) == 0)
                                     {
                                         Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
-                                        itemEntities.Add(new ItemEntity(8, dropPos));
+                                        itemEntities.Add(new ItemEntity(BlockID.Acorn, dropPos));
                                     }
                                 }
                             }
@@ -571,7 +600,7 @@ namespace Project_XNA
                                          || world.IsTileSolidAt(targetTileX, targetTileY + 1);
 
                     int existingTile = world.GetTile(targetTileX, targetTileY);
-                    bool canPlace = existingTile == 0 || existingTile == 9 || existingTile == 10;
+                    bool canPlace = existingTile == BlockID.Air || existingTile == BlockID.TallGrass || existingTile == BlockID.Flower;
                     if (canPlace && hasAdjacentBlock && mining.MiningCooldown <= 0)
                     {
                         Rectangle blockRect = new Rectangle(targetTileX * tileSize, targetTileY * tileSize, tileSize, tileSize);
@@ -582,14 +611,14 @@ namespace Project_XNA
                             {
                                 int placedId = selected.ID;
 
-                                if (placedId == 8)
+                                if (placedId == BlockID.Acorn)
                                 {
                                     int below = world.GetTile(targetTileX, targetTileY + 1);
-                                    bool onDirt = (below == 1);
+                                    bool onDirt = (below == BlockID.Dirt);
                                     bool hasSpace = true;
                                     for (int checkY = targetTileY - 1; checkY >= targetTileY - 7; checkY--)
                                     {
-                                        if (world.GetTile(targetTileX, checkY) != 0) { hasSpace = false; break; }
+                                        if (world.GetTile(targetTileX, checkY) != BlockID.Air) { hasSpace = false; break; }
                                     }
                                     if (!onDirt || !hasSpace) goto skipPlace;
                                 }
@@ -599,7 +628,7 @@ namespace Project_XNA
                                 world.PlayerPlacedBlocks.Add(new Point(targetTileX, targetTileY));
                                 mining.MiningCooldown = mining.PickaxeCooldownMax;
 
-                                if (placedId == 8)
+                                if (placedId == BlockID.Acorn)
                                     trees.SaplingTimers[new Point(targetTileX, targetTileY)] = TreeSystem.SaplingGrowthTime;
 
                                 lighting.UpdateLighting(targetTileX, targetTileY);
@@ -654,12 +683,12 @@ namespace Project_XNA
             if (keyboard.IsKeyDown(Keys.T) && prevKeyboard.IsKeyUp(Keys.T))
             {
                 Item sel = inventory.Slots[inventory.SelectedSlot];
-                if (sel.ID == 1 && sel.StackCount > 0)
+                if (sel.ID == BlockID.Dirt && sel.StackCount > 0)
                 {
                     inventory.Slots[inventory.SelectedSlot].StackCount--;
                     if (inventory.Slots[inventory.SelectedSlot].StackCount <= 0)
                         inventory.Slots[inventory.SelectedSlot] = Item.Empty;
-                    inventory.AddItem(5, 1);
+                    inventory.AddItem(BlockID.Torch, 1);
                 }
             }
 
@@ -733,6 +762,9 @@ namespace Project_XNA
                 case GameState.Paused:
                     DrawPausedState(gameTime);
                     break;
+                case GameState.Settings:
+                    DrawSettingsState(gameTime);
+                    break;
             }
             base.Draw(gameTime);
         }
@@ -764,10 +796,10 @@ namespace Project_XNA
             if (!worldInitialized) return;
 
             bool showHitbox = false;
-            bool showParticles = true;
+            bool showParticles = particlesVisible;
 #if DEBUG
             showHitbox = debugShowHitbox;
-            showParticles = debugParticlesVisible;
+            showParticles = debugParticlesVisible && particlesVisible;
 #endif
 
             worldRenderer.DrawWorld(spriteBatch, blankTexture, tileTextures,
@@ -819,6 +851,24 @@ namespace Project_XNA
 
             // DrawPaused handles its own dark overlay + buttons
             menus.DrawPaused(spriteBatch, blankTexture, vpW, vpH);
+        }
+
+        private void DrawSettingsState(GameTime gameTime)
+        {
+            // Draw the previous screen behind the settings overlay
+            if (previousState == GameState.Paused || previousState == GameState.Playing)
+                DrawPlayingFull(gameTime);
+            else
+            {
+                Color skyColor = dayNight.GetSkyColor();
+                GraphicsDevice.Clear(skyColor);
+            }
+
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            menus.DrawSettings(spriteBatch, blankTexture, vpW, vpH,
+                camera.Zoom, particlesVisible);
         }
     }
 }
