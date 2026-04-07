@@ -133,6 +133,8 @@
     <Compile Include="MenuScreens.cs" />
     <Compile Include="InventoryUI.cs" />
     <Compile Include="WorldRenderer.cs" />
+    <Compile Include="SaveManager.cs" />
+    <Compile Include="GameConfig.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Game.ico" />

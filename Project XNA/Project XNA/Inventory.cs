@@ -54,6 +54,34 @@ namespace Project_XNA
         }
 
         /// <summary>
+        /// Check if the inventory has space for the given item without modifying state.
+        /// </summary>
+        public bool CanAddItem(int itemID, int count)
+        {
+            int remaining = count;
+
+            // Check existing stacks
+            for (int i = 0; i < Slots.Length; i++)
+            {
+                if (Slots[i].ID == itemID && Slots[i].StackCount < Slots[i].MaxStack)
+                {
+                    int space = Slots[i].MaxStack - Slots[i].StackCount;
+                    remaining -= space;
+                    if (remaining <= 0) return true;
+                }
+            }
+
+            // Check empty slots
+            for (int i = 0; i < Slots.Length; i++)
+            {
+                if (Slots[i].IsEmpty)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Remove one item from the selected hotbar slot. Returns the item ID that was consumed.
         /// </summary>
         public int ConsumeSelected()

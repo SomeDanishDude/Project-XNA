@@ -12,23 +12,23 @@ namespace Project_XNA
         public bool IsGrounded = false;
         public bool FacingRight = true;
 
-        public float MaxMoveSpeed = 2f;
-        public float JumpForce = -5f;
-        public float Gravity = 0.25f;
-        public float AccelRate = 8f;
-        public float DecelRate = 12f;
+        public float MaxMoveSpeed = GameConfig.PlayerConfig.MaxMoveSpeed;
+        public float JumpForce = GameConfig.PlayerConfig.JumpForce;
+        public float Gravity = GameConfig.PlayerConfig.Gravity;
+        public float AccelRate = GameConfig.PlayerConfig.AccelRate;
+        public float DecelRate = GameConfig.PlayerConfig.DecelRate;
 
-        public int Health = 200;
-        public int MaxHealth = 200;
+        public int Health = GameConfig.PlayerConfig.DefaultHealth;
+        public int MaxHealth = GameConfig.PlayerConfig.DefaultHealth;
 
         public Player()
         {
-            Bounds = new Rectangle(0, 0, 12, 24);
+            Bounds = new Rectangle(0, 0, GameConfig.PlayerConfig.BoundsWidth, GameConfig.PlayerConfig.BoundsHeight);
         }
 
         public void Spawn(int tileX, int tileY, int tileSize)
         {
-            Position = new Vector2(tileX * tileSize, (tileY - 4) * tileSize);
+            Position = new Vector2(tileX * tileSize, (tileY - GameConfig.PlayerConfig.SpawnYOffset) * tileSize);
             Bounds.X = (int)Position.X;
             Bounds.Y = (int)Position.Y;
             Health = MaxHealth;
@@ -48,12 +48,12 @@ namespace Project_XNA
             else
             {
                 Velocity.X = MathHelper.Lerp(Velocity.X, 0, DecelRate * dt);
-                if (Math.Abs(Velocity.X) < 0.05f) Velocity.X = 0;
+                if (Math.Abs(Velocity.X) < GameConfig.PlayerConfig.VelocityDeadzone) Velocity.X = 0;
             }
 
             // Update facing direction
-            if (Velocity.X > 0.1f) FacingRight = true;
-            else if (Velocity.X < -0.1f) FacingRight = false;
+            if (Velocity.X > GameConfig.PlayerConfig.DirectionThreshold) FacingRight = true;
+            else if (Velocity.X < -GameConfig.PlayerConfig.DirectionThreshold) FacingRight = false;
 
             // Apply horizontal velocity
             Position.X += Velocity.X;

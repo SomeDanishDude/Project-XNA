@@ -9,6 +9,7 @@ namespace Project_XNA
     {
         None,
         CreateWorld,
+        Continue,
         Settings,
         Exit,
         Resume,
@@ -33,10 +34,21 @@ namespace Project_XNA
 
         // ===== MAIN MENU =====
 
+        private string[] GetMainMenuButtons()
+        {
+            if (SaveManager.SaveExists())
+                return new string[] { "CONTINUE", "CREATE WORLD", "SETTINGS", "EXIT" };
+            else
+                return new string[] { "CREATE WORLD", "SETTINGS", "EXIT" };
+        }
+
         public MenuAction UpdateMainMenu(float dt, int vpW, int vpH, MouseState mouse, MouseState prevMouse)
         {
             MenuPanOffset += dt * 20f;
             dayNightCycle.Update(dt, 1f);
+
+            string[] buttons = GetMainMenuButtons();
+            bool hasSave = SaveManager.SaveExists();
 
             // Button layout
             int btnW = 240, btnH = 44, btnGap = 60;
@@ -44,7 +56,7 @@ namespace Project_XNA
             int btnStartY = (int)(vpH * 0.5f);
 
             HoveredButton = -1;
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < buttons.Length; i++)
             {
                 Rectangle btnRect = new Rectangle(btnX, btnStartY + i * btnGap, btnW, btnH);
                 if (btnRect.Contains(mouse.X, mouse.Y))
@@ -52,11 +64,13 @@ namespace Project_XNA
             }
 
             // Click detection
-            if (mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released)
+            if (mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released && HoveredButton >= 0)
             {
-                if (HoveredButton == 0) return MenuAction.CreateWorld;
-                else if (HoveredButton == 1) return MenuAction.Settings;
-                else if (HoveredButton == 2) return MenuAction.Exit;
+                string clicked = buttons[HoveredButton];
+                if (clicked == "CONTINUE") return MenuAction.Continue;
+                if (clicked == "CREATE WORLD") return MenuAction.CreateWorld;
+                if (clicked == "SETTINGS") return MenuAction.Settings;
+                if (clicked == "EXIT") return MenuAction.Exit;
             }
 
             return MenuAction.None;
@@ -109,12 +123,12 @@ namespace Project_XNA
             PixelFont.DrawText(spriteBatch, blankTexture, title, titleX, titleY, titleScale, Color.White, Color.Black);
 
             // Buttons
-            string[] btnLabels = new string[] { "CREATE WORLD", "SETTINGS", "EXIT" };
+            string[] btnLabels = GetMainMenuButtons();
             int btnW = 240, btnH = 44, btnGap = 60;
             int btnX = (vpW - btnW) / 2;
             int btnStartY = (int)(vpH * 0.5f);
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < btnLabels.Length; i++)
             {
                 int by = btnStartY + i * btnGap;
                 bool hovered = (HoveredButton == i);

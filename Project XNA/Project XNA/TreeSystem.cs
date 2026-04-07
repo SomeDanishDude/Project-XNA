@@ -9,7 +9,7 @@ namespace Project_XNA
         private World world;
         private LightingEngine lighting;
         public Dictionary<Point, float> SaplingTimers = new Dictionary<Point, float>();
-        public const float SaplingGrowthTime = 60f;
+        public static readonly float SaplingGrowthTime = GameConfig.Trees.SaplingGrowthTime;
 
         public TreeSystem(World world, LightingEngine lighting)
         {
@@ -144,7 +144,7 @@ namespace Project_XNA
                 blockDamage.Remove(l);
                 blockDamageTimers.Remove(l);
 
-                if (rng.Next(10) == 0)
+                if (rng.Next(GameConfig.Trees.AcornDropChance) == 0)
                 {
                     Vector2 dropPos = new Vector2(l.X * world.TileSize + world.TileSize / 2f, l.Y * world.TileSize + world.TileSize / 2f);
                     itemEntities.Add(new ItemEntity(8, dropPos));
@@ -161,7 +161,7 @@ namespace Project_XNA
             }
 
             Random rng = new Random(baseX * 73856093 + baseY * 19349663);
-            int trunkHeight = 4 + rng.Next(4);
+            int trunkHeight = GameConfig.Trees.MinTrunkHeight + rng.Next(GameConfig.Trees.TrunkHeightVariation);
             int shapeType = rng.Next(3);
 
             for (int ty = baseY; ty >= baseY - trunkHeight + 1; ty--)

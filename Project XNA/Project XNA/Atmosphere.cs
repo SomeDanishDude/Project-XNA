@@ -10,13 +10,13 @@ namespace Project_XNA
             public float X, Y, Width, Height, Opacity, SpeedMult;
         }
 
-        public float WindSpeed = 0.5f;
-        public float WindTarget = 0.5f;
+        public float WindSpeed = GameConfig.Atmosphere.DefaultWindSpeed;
+        public float WindTarget = GameConfig.Atmosphere.DefaultWindSpeed;
         public float WindChangeTimer = 0f;
         public float GlobalTime = 0f;
 
         public Cloud[] Clouds;
-        public const int MaxClouds = 15;
+        public static readonly int MaxClouds = GameConfig.Atmosphere.MaxClouds;
 
         public float[] MountainHeights1;
         public float[] MountainHeights2;
@@ -72,10 +72,10 @@ namespace Project_XNA
             WindChangeTimer -= dt;
             if (WindChangeTimer <= 0f)
             {
-                WindChangeTimer = 8f + (float)(new Random((int)(GlobalTime * 1000))).NextDouble() * 12f;
+                WindChangeTimer = GameConfig.Atmosphere.MinWindChangeTime + (float)(new Random((int)(GlobalTime * 1000))).NextDouble() * GameConfig.Atmosphere.WindChangeTimeRange;
                 WindTarget = (float)(new Random((int)(GlobalTime * 1000) + 1)).NextDouble() * 2f - 1f;
             }
-            WindSpeed = MathHelper.Lerp(WindSpeed, WindTarget, dt * 0.3f);
+            WindSpeed = MathHelper.Lerp(WindSpeed, WindTarget, dt * GameConfig.Atmosphere.WindLerpRate);
         }
 
         public void UpdateClouds(float dt, int worldWidth, int tileSize)

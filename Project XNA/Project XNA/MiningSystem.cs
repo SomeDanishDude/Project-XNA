@@ -6,9 +6,9 @@ namespace Project_XNA
     public class MiningSystem
     {
         public float MiningCooldown = 0f;
-        public float PickaxeCooldownMax = 0.25f;
-        public int PickaxeDamage = 25;
-        public float BlockHealDelay = 2.0f;
+        public float PickaxeCooldownMax = GameConfig.Mining.PickaxeCooldown;
+        public int PickaxeDamage = GameConfig.Mining.PickaxeDamage;
+        public float BlockHealDelay = GameConfig.Mining.BlockHealDelay;
 
         public Dictionary<Point, int> BlockDamage = new Dictionary<Point, int>();
         public Dictionary<Point, float> BlockDamageTimers = new Dictionary<Point, float>();
@@ -22,7 +22,7 @@ namespace Project_XNA
             BlockDamage[key] += PickaxeDamage;
             BlockDamageTimers[key] = BlockHealDelay;
 
-            int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : 50;
+            int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : GameConfig.Mining.DefaultBlockHealth;
             return BlockDamage[key] >= maxHp;
         }
 
@@ -63,7 +63,7 @@ namespace Project_XNA
             Point key = new Point(x, y);
             int damage;
             if (!BlockDamage.TryGetValue(key, out damage)) return 0f;
-            int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : 50;
+            int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : GameConfig.Mining.DefaultBlockHealth;
             return (float)damage / maxHp;
         }
 

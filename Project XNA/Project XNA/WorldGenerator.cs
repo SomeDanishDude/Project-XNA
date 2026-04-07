@@ -5,11 +5,11 @@ namespace Project_XNA
     public class WorldGenerator
     {
         private NoiseGenerator noiseGen;
-        private int worldSeed;
+        public int WorldSeed { get; private set; }
 
         public void Generate(World world, int seed)
         {
-            worldSeed = seed;
+            WorldSeed = seed;
             noiseGen = new NoiseGenerator(seed);
 
             // --- TERRAIN ---
@@ -23,16 +23,16 @@ namespace Project_XNA
                     {
                         // Air
                     }
-                    else if (y < surfaceY + 15)
+                    else if (y < surfaceY + GameConfig.WorldGen.DirtLayerDepth)
                     {
                         world.Tiles[x, y] = 1; // Dirt
                     }
                     else
                     {
                         int blockType = 2; // Stone
-                        if (noiseGen.Get2DNoise(x, y, 0.15f, 2, 0.5f, 2.0f) > 0.65f)
+                        if (noiseGen.Get2DNoise(x, y, 0.15f, 2, 0.5f, 2.0f) > GameConfig.WorldGen.CopperThreshold)
                             blockType = 3; // Copper
-                        if (y > surfaceY + 40 && noiseGen.Get2DNoise(x + 1000, y + 1000, 0.2f, 2, 0.5f, 2.0f) > 0.70f)
+                        if (y > surfaceY + GameConfig.WorldGen.IronMinDepth && noiseGen.Get2DNoise(x + 1000, y + 1000, 0.2f, 2, 0.5f, 2.0f) > GameConfig.WorldGen.IronThreshold)
                             blockType = 4; // Iron
                         world.Tiles[x, y] = blockType;
                     }
@@ -58,7 +58,7 @@ namespace Project_XNA
         {
             float macroNoise = noiseGen.Get1DNoise(worldX, 0.005f, 2, 0.5f, 2.0f);
             float microNoise = noiseGen.Get1DNoise(worldX, 0.04f, 2, 0.5f, 2.0f);
-            return (int)(worldHeight * 0.28f) + (int)(macroNoise * 40) + (int)(microNoise * 5);
+            return (int)(worldHeight * GameConfig.WorldGen.SurfaceHeightBase) + (int)(macroNoise * GameConfig.WorldGen.MacroAmplitude) + (int)(microNoise * GameConfig.WorldGen.MicroAmplitude);
         }
 
         /// <summary>
@@ -80,19 +80,19 @@ namespace Project_XNA
             for (int worldX = 1; worldX < world.Width - 1; worldX++)
             {
                 float treeNoise = noiseGen.Get1DNoise(worldX + 5000, 0.3f, 1, 0.5f, 2.0f);
-                if (treeNoise < 0.55f) continue;
+                if (treeNoise < GameConfig.WorldGen.TreeDensityThreshold) continue;
 
                 bool tooClose = false;
-                for (int checkX = worldX - 4; checkX < worldX; checkX++)
+                for (int checkX = worldX - GameConfig.WorldGen.TreeMinSpacing; checkX < worldX; checkX++)
                 {
                     float otherNoise = noiseGen.Get1DNoise(checkX + 5000, 0.3f, 1, 0.5f, 2.0f);
-                    if (otherNoise >= 0.55f) { tooClose = true; break; }
+                    if (otherNoise >= GameConfig.WorldGen.TreeDensityThreshold) { tooClose = true; break; }
                 }
                 if (tooClose) continue;
 
                 int surfaceY = GetSurfaceY(worldX, world.Height);
-                int treeHash = Math.Abs((worldX * 73856093 + worldSeed) % 1000);
-                int trunkHeight = 4 + (treeHash % 4);
+                int treeHash = Math.Abs((worldX * 73856093 + WorldSeed) % 1000);
+                int trunkHeight = GameConfig.Trees.MinTrunkHeight + (treeHash % GameConfig.Trees.TrunkHeightVariation);
                 int shapeType = treeHash % 3;
                 int trunkTopY = surfaceY - trunkHeight;
 

@@ -6,7 +6,7 @@ namespace Project_XNA
     public class LightingEngine
     {
         private World world;
-        public int CurrentSunlightLevel = 15;
+        public int CurrentSunlightLevel = GameConfig.Lighting.MaxLightLevel;
 
         public LightingEngine(World world)
         {
@@ -43,7 +43,7 @@ namespace Project_XNA
             for (int x = 0; x < world.Width; x++)
                 for (int y = 0; y < world.Height; y++)
                     if (world.Tiles[x, y] == 5)
-                        world.Light[x, y] = 15;
+                        world.Light[x, y] = (byte)GameConfig.Lighting.MaxLightLevel;
 
             // Phase 4: BFS spread over entire world
             SpreadLightRegion(0, 0, world.Width, world.Height);
@@ -103,7 +103,7 @@ namespace Project_XNA
                     int ny = y + dy[d];
 
                     int neighborTile = world.GetTile(nx, ny);
-                    int reduction = world.IsBlockOpaque(neighborTile) ? 2 : 1;
+                    int reduction = world.IsBlockOpaque(neighborTile) ? GameConfig.Lighting.OpaqueReduction : GameConfig.Lighting.TransparentReduction;
                     int newLevel = level - reduction;
 
                     if (newLevel > 0 && newLevel > world.GetLight(nx, ny))
@@ -119,7 +119,7 @@ namespace Project_XNA
 
         public void UpdateLighting(int centerX, int centerY)
         {
-            int radius = 16;
+            int radius = GameConfig.Lighting.LightUpdateRadius;
 
             // Phase 1: Clear light in the affected radius
             for (int x = centerX - radius; x <= centerX + radius; x++)
