@@ -39,7 +39,7 @@ namespace Project_XNA
 
         public static int GetMaxStack(int id)
         {
-            return 999; // All blocks stack to 999 like Terraria
+            return GameConfig.Items.DefaultMaxStack;
         }
 
         public static Item Create(int id, int count)

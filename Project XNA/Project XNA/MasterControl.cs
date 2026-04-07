@@ -40,6 +40,7 @@ namespace Project_XNA
         // --- STATE ---
         GameState currentState = GameState.MainMenu;
         bool worldInitialized = false;
+        int currentWorldSeed;
         KeyboardState prevKeyboard;
         MouseState prevMouse;
         int prevScrollValue;
@@ -63,8 +64,8 @@ namespace Project_XNA
             graphics = new GraphicsDeviceManager(this);
             Content.RootDirectory = "Content";
 
-            graphics.PreferredBackBufferWidth = 1280;
-            graphics.PreferredBackBufferHeight = 720;
+            graphics.PreferredBackBufferWidth = GameConfig.Display.DefaultWindowWidth;
+            graphics.PreferredBackBufferHeight = GameConfig.Display.DefaultWindowHeight;
 
             Window.AllowUserResizing = true;
             Window.ClientSizeChanged += new EventHandler<EventArgs>(Window_ClientSizeChanged);
@@ -84,10 +85,10 @@ namespace Project_XNA
         protected override void Initialize()
         {
             camera = new Camera2D();
-            camera.Zoom = 1f;
-            inventory = new Inventory(50, 10);
+            camera.Zoom = GameConfig.Camera.DefaultZoom;
+            inventory = new Inventory(GameConfig.Inventory.TotalSlots, GameConfig.Inventory.HotbarSize);
 
-            world = new World(16);
+            world = new World(GameConfig.Display.TileSize);
             dayNight = new DayNightCycle();
             atmosphere = new Atmosphere();
             particles = new ParticleSystem();
@@ -104,16 +105,16 @@ namespace Project_XNA
 
         private void StartNewWorld(int width, int height)
         {
-            int worldSeed = Math.Abs(DateTime.Now.Millisecond.GetHashCode());
+            currentWorldSeed = Math.Abs(DateTime.Now.Millisecond.GetHashCode());
 
             world.Initialize(width, height);
             worldGen = new WorldGenerator();
-            worldGen.Generate(world, worldSeed);
+            worldGen.Generate(world, currentWorldSeed);
 
             int spawnX = width / 2;
             int spawnY = worldGen.FindSpawnY(world, spawnX);
             player.Spawn(spawnX, spawnY, world.TileSize);
-            playerRenderer.InitAppearance(worldSeed);
+            playerRenderer.InitAppearance(currentWorldSeed);
 
             lighting = new LightingEngine(world);
             lighting.RecomputeGlobalLighting();
@@ -121,15 +122,70 @@ namespace Project_XNA
             trees = new TreeSystem(world, lighting);
             worldRenderer = new WorldRenderer(world);
 
-            atmosphere.InitClouds(worldSeed, width * world.TileSize);
-            atmosphere.InitMountains(worldSeed, width);
+            atmosphere.InitClouds(currentWorldSeed, width * world.TileSize);
+            atmosphere.InitMountains(currentWorldSeed, width);
 
             mining.Clear();
             particles.Clear();
             itemEntities.Clear();
             inventoryUI = new InventoryUI();
-            inventory = new Inventory(50, 10);
+            inventory = new Inventory(GameConfig.Inventory.TotalSlots, GameConfig.Inventory.HotbarSize);
             player.Health = player.MaxHealth;
+
+            worldInitialized = true;
+        }
+
+        private void LoadWorld()
+        {
+            SaveData data = SaveManager.Load();
+            if (data == null) return;
+
+            currentWorldSeed = data.WorldSeed;
+
+            world.Initialize(data.WorldWidth, data.WorldHeight);
+            Array.Copy(data.Tiles, world.Tiles, data.Tiles.Length);
+            world.PlayerPlacedBlocks = data.PlayerPlacedBlocks;
+
+            worldGen = new WorldGenerator();
+
+            player.Position = new Microsoft.Xna.Framework.Vector2(data.PlayerX, data.PlayerY);
+            player.Bounds.X = (int)data.PlayerX;
+            player.Bounds.Y = (int)data.PlayerY;
+            player.Health = data.PlayerHealth;
+            player.Velocity = Microsoft.Xna.Framework.Vector2.Zero;
+            playerRenderer.InitAppearance(currentWorldSeed);
+
+            inventory = new Inventory(data.InventorySlots.Length, GameConfig.Inventory.HotbarSize);
+            for (int i = 0; i < data.InventorySlots.Length; i++)
+                inventory.Slots[i] = data.InventorySlots[i];
+            inventory.SelectedSlot = data.SelectedSlot;
+
+            dayNight.TimeOfDay = data.TimeOfDay;
+
+            lighting = new LightingEngine(world);
+            lighting.RecomputeGlobalLighting();
+
+            trees = new TreeSystem(world, lighting);
+            foreach (var kvp in data.SaplingTimers)
+                trees.SaplingTimers[kvp.Key] = kvp.Value;
+
+            worldRenderer = new WorldRenderer(world);
+
+            atmosphere.InitClouds(currentWorldSeed, data.WorldWidth * world.TileSize);
+            atmosphere.InitMountains(currentWorldSeed, data.WorldWidth);
+
+            mining.Clear();
+            particles.Clear();
+            itemEntities.Clear();
+            inventoryUI = new InventoryUI();
+
+            foreach (ItemEntityData ied in data.ItemEntities)
+            {
+                itemEntities.Add(new ItemEntity(ied.ItemID,
+                    new Microsoft.Xna.Framework.Vector2(ied.PosX, ied.PosY),
+                    new Microsoft.Xna.Framework.Vector2(ied.VelX, ied.VelY),
+                    ied.Lifetime));
+            }
 
             worldInitialized = true;
         }
@@ -252,7 +308,12 @@ namespace Project_XNA
             int vpH = GraphicsDevice.Viewport.Height;
 
             MenuAction action = menus.UpdateMainMenu(dt, vpW, vpH, mouse, prevMouse);
-            if (action == MenuAction.CreateWorld) currentState = GameState.WorldCreation;
+            if (action == MenuAction.Continue)
+            {
+                LoadWorld();
+                currentState = GameState.Playing;
+            }
+            else if (action == MenuAction.CreateWorld) currentState = GameState.WorldCreation;
             else if (action == MenuAction.Exit) this.Exit();
         }
 
@@ -283,6 +344,8 @@ namespace Project_XNA
             if (action == MenuAction.Resume) currentState = GameState.Playing;
             else if (action == MenuAction.SaveAndQuit)
             {
+                SaveManager.Save(world, currentWorldSeed, player, inventory,
+                    dayNight, trees, itemEntities);
                 worldInitialized = false;
                 currentState = GameState.MainMenu;
             }
@@ -386,9 +449,9 @@ namespace Project_XNA
                 int bestX = -1, bestY = -1;
                 float bestScore = float.MaxValue;
 
-                for (int ox = -6; ox <= 6; ox++)
+                for (int ox = -GameConfig.Interaction.SmartCursorSearchRadius; ox <= GameConfig.Interaction.SmartCursorSearchRadius; ox++)
                 {
-                    for (int oy = -6; oy <= 6; oy++)
+                    for (int oy = -GameConfig.Interaction.SmartCursorSearchRadius; oy <= GameConfig.Interaction.SmartCursorSearchRadius; oy++)
                     {
                         int cx = pX + ox;
                         int cy = pTopY + oy;
@@ -399,7 +462,7 @@ namespace Project_XNA
                             float blockWorldY = cy * tileSize + tileSize / 2f;
                             float distToPlayer = Vector2.Distance(playerCenter, new Vector2(blockWorldX, blockWorldY));
 
-                            if (distToPlayer <= 5.5f * tileSize)
+                            if (distToPlayer <= GameConfig.Interaction.InteractionRange * tileSize)
                             {
                                 float score = Vector2.Distance(mouseWorldPos, new Vector2(blockWorldX, blockWorldY));
 
@@ -448,7 +511,7 @@ namespace Project_XNA
             // --- RANGE CHECK ---
             Vector2 targetCenter = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
             float distToTarget = Vector2.Distance(playerCenter, targetCenter);
-            targetInRange = distToTarget <= (5.5f * tileSize);
+            targetInRange = distToTarget <= (GameConfig.Interaction.InteractionRange * tileSize);
 
             // --- MINING COOLDOWN ---
             if (mining.MiningCooldown > 0)
@@ -569,8 +632,8 @@ namespace Project_XNA
             int scrollDelta = mouse.ScrollWheelValue - prevScrollValue;
             if (keyboard.IsKeyDown(Keys.LeftControl) || keyboard.IsKeyDown(Keys.RightControl))
             {
-                if (scrollDelta > 0) camera.Zoom = MathHelper.Clamp(camera.Zoom + 0.25f, 0.5f, 4f);
-                else if (scrollDelta < 0) camera.Zoom = MathHelper.Clamp(camera.Zoom - 0.25f, 0.5f, 4f);
+                if (scrollDelta > 0) camera.Zoom = MathHelper.Clamp(camera.Zoom + GameConfig.Camera.ZoomStep, GameConfig.Camera.MinZoom, GameConfig.Camera.MaxZoom);
+                else if (scrollDelta < 0) camera.Zoom = MathHelper.Clamp(camera.Zoom - GameConfig.Camera.ZoomStep, GameConfig.Camera.MinZoom, GameConfig.Camera.MaxZoom);
             }
             else
             {

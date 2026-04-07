@@ -79,8 +79,9 @@ namespace Project_XNA
                     return false;
             }
 
-            // Check if output can be added
-            // (Simple check: try to add, if it fails we have a problem — but for now just add)
+            // Verify output fits in inventory before consuming ingredients
+            if (!inv.CanAddItem(recipe.OutputID, recipe.OutputCount))
+                return false;
 
             // Consume ingredients
             for (int i = 0; i < recipe.InputIDs.Length; i++)

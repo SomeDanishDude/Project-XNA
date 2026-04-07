@@ -23,45 +23,54 @@ namespace Project_XNA
             Despawned = false;
         }
 
+        public ItemEntity(int itemID, Vector2 position, Vector2 velocity, float lifetime)
+        {
+            ItemID = itemID;
+            Position = position;
+            Velocity = velocity;
+            Lifetime = lifetime;
+            Collected = false;
+            Despawned = false;
+        }
+
         public void Update(float deltaTime, Rectangle playerBounds)
         {
             Lifetime += deltaTime;
 
             // Gravity
-            Velocity.Y += 0.125f;
-            if (Velocity.Y > 4f) Velocity.Y = 4f;
+            Velocity.Y += GameConfig.Items.ItemGravity;
+            if (Velocity.Y > GameConfig.Items.ItemMaxFallSpeed) Velocity.Y = GameConfig.Items.ItemMaxFallSpeed;
 
             Position += Velocity;
 
-            // Simple ground collision (stop falling through blocks handled externally)
             // Friction
-            Velocity.X *= 0.95f;
+            Velocity.X *= GameConfig.Items.ItemFriction;
 
-            // After 0.5 seconds, start magnetizing towards the player
-            if (Lifetime > 0.5f)
+            // After pickup delay, start magnetizing towards the player
+            if (Lifetime > GameConfig.Items.PickupDelay)
             {
                 Vector2 playerCenter = new Vector2(playerBounds.Center.X, playerBounds.Center.Y);
                 float dist = Vector2.Distance(Position, playerCenter);
 
-                if (dist < 48f) // 3 tiles magnetize range
+                if (dist < GameConfig.Items.MagnetizeRange)
                 {
                     Vector2 dir = playerCenter - Position;
                     if (dir.LengthSquared() > 0)
                     {
                         dir.Normalize();
-                        Position += dir * 2.5f;
+                        Position += dir * GameConfig.Items.MagnetizeSpeed;
                     }
                 }
 
                 // Collect if very close
-                if (dist < 12f)
+                if (dist < GameConfig.Items.CollectRange)
                 {
                     Collected = true;
                 }
             }
 
-            // Auto-despawn after 5 minutes (does NOT count as collected)
-            if (Lifetime > 300f)
+            // Auto-despawn
+            if (Lifetime > GameConfig.Items.DespawnTime)
                 Despawned = true;
         }
     }

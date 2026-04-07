@@ -13,7 +13,7 @@ namespace Project_XNA
             public float Size;
         }
 
-        public Particle[] Particles = new Particle[512];
+        public Particle[] Particles = new Particle[GameConfig.Particles.MaxParticles];
         public int Count = 0;
 
         public void Spawn(Vector2 pos, Vector2 vel, float life, Color color, float size)
@@ -37,8 +37,8 @@ namespace Project_XNA
                     Particles[i] = Particles[--Count];
                     continue;
                 }
-                Particles[i].Velocity.X += windSpeed * 5f * dt;
-                Particles[i].Velocity.Y += 10f * dt;
+                Particles[i].Velocity.X += windSpeed * GameConfig.Particles.WindMultiplier * dt;
+                Particles[i].Velocity.Y += GameConfig.Particles.ParticleGravity * dt;
                 Particles[i].Position += Particles[i].Velocity * dt;
             }
         }
