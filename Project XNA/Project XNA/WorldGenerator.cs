@@ -25,15 +25,15 @@ namespace Project_XNA
                     }
                     else if (y < surfaceY + GameConfig.WorldGen.DirtLayerDepth)
                     {
-                        world.Tiles[x, y] = 1; // Dirt
+                        world.Tiles[x, y] = BlockID.Dirt;
                     }
                     else
                     {
-                        int blockType = 2; // Stone
+                        int blockType = BlockID.Stone;
                         if (noiseGen.Get2DNoise(x, y, 0.15f, 2, 0.5f, 2.0f) > GameConfig.WorldGen.CopperThreshold)
-                            blockType = 3; // Copper
+                            blockType = BlockID.Copper;
                         if (y > surfaceY + GameConfig.WorldGen.IronMinDepth && noiseGen.Get2DNoise(x + 1000, y + 1000, 0.2f, 2, 0.5f, 2.0f) > GameConfig.WorldGen.IronThreshold)
-                            blockType = 4; // Iron
+                            blockType = BlockID.Iron;
                         world.Tiles[x, y] = blockType;
                     }
                 }
@@ -42,12 +42,12 @@ namespace Project_XNA
             // --- WORLD BORDERS (bedrock) ---
             for (int y = 0; y < world.Height; y++)
             {
-                world.Tiles[0, y] = 2;
-                world.Tiles[world.Width - 1, y] = 2;
+                world.Tiles[0, y] = BlockID.Stone;
+                world.Tiles[world.Width - 1, y] = BlockID.Stone;
             }
             for (int x = 0; x < world.Width; x++)
             {
-                world.Tiles[x, world.Height - 1] = 2;
+                world.Tiles[x, world.Height - 1] = BlockID.Stone;
             }
 
             // --- FLORA ---
@@ -68,7 +68,7 @@ namespace Project_XNA
         {
             for (int y = 0; y < world.Height; y++)
             {
-                if (world.GetTile(spawnX, y) != 0)
+                if (world.GetTile(spawnX, y) != BlockID.Air)
                     return y;
             }
             return world.Height / 2;
@@ -97,7 +97,7 @@ namespace Project_XNA
                 int trunkTopY = surfaceY - trunkHeight;
 
                 for (int ty = surfaceY - 1; ty >= trunkTopY; ty--)
-                    if (world.GetTile(worldX, ty) == 0) world.SetTile(worldX, ty, 6);
+                    if (world.GetTile(worldX, ty) == BlockID.Air) world.SetTile(worldX, ty, BlockID.Wood);
 
                 PlaceCanopy(world, worldX, trunkTopY, shapeType);
             }
@@ -108,13 +108,13 @@ namespace Project_XNA
                 int surfaceY = GetSurfaceY(worldX, world.Height);
                 int decoY = surfaceY - 1;
                 if (decoY < 0 || decoY >= world.Height) continue;
-                if (world.Tiles[worldX, decoY] != 0) continue;
+                if (world.Tiles[worldX, decoY] != BlockID.Air) continue;
 
                 float decoNoise = noiseGen.Get1DNoise(worldX + 10000, 0.5f, 1, 0.5f, 2.0f);
                 if (decoNoise > 0.2f && decoNoise < 0.65f)
-                    world.Tiles[worldX, decoY] = 9;
+                    world.Tiles[worldX, decoY] = BlockID.TallGrass;
                 else if (decoNoise >= 0.65f && decoNoise < 0.75f)
-                    world.Tiles[worldX, decoY] = 10;
+                    world.Tiles[worldX, decoY] = BlockID.Flower;
             }
         }
 
@@ -129,7 +129,7 @@ namespace Project_XNA
                     for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
                     {
                         if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
                     }
                 }
             }
@@ -142,7 +142,7 @@ namespace Project_XNA
                     for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
                     {
                         if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
                     }
                 }
             }
@@ -155,7 +155,7 @@ namespace Project_XNA
                     for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
                     {
                         if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
                     }
                 }
             }

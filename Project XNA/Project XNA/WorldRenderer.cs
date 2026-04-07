@@ -164,12 +164,12 @@ namespace Project_XNA
                 for (int y = startY; y < endY; y++)
                 {
                     int blockId = world.GetTile(x, y);
-                    if (blockId != 6 && blockId != 7 && blockId != 8 && blockId != 9 && blockId != 10) continue;
+                    if (blockId != BlockID.Wood && blockId != BlockID.Leaves && blockId != BlockID.Acorn && blockId != BlockID.TallGrass && blockId != BlockID.Flower) continue;
 
                     byte light = world.GetLight(x, y);
                     float brightness = (light / 15f) * 0.7f; // 0.7 tint = background look
 
-                    if (blockId == 6) // Wood trunk
+                    if (blockId == BlockID.Wood) // Wood trunk
                     {
                         Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
                         Texture2D woodTex = (tileTextures != null && blockId < tileTextures.Length) ? tileTextures[blockId] : null;
@@ -177,12 +177,12 @@ namespace Project_XNA
                             sb.Draw(woodTex, tileRect, new Color(brightness, brightness, brightness));
                         else
                         {
-                            Color woodColor = BlockProperties.GetBlockColor(6);
+                            Color woodColor = BlockProperties.GetBlockColor(BlockID.Wood);
                             sb.Draw(blankTexture, tileRect, new Color(
                                 (byte)(woodColor.R * brightness), (byte)(woodColor.G * brightness), (byte)(woodColor.B * brightness)));
                         }
                     }
-                    else if (blockId == 7) // Leaves (animated sway)
+                    else if (blockId == BlockID.Leaves) // Leaves (animated sway)
                     {
                         float leafPhase = (x * 31 + y * 17) * 0.1f;
                         int leafSway = (int)((float)Math.Sin(globalTime * 1.5f + leafPhase) * windSpeed * 1.0f);
@@ -192,17 +192,17 @@ namespace Project_XNA
                             sb.Draw(leavesTex, tileRect, new Color(brightness, brightness, brightness));
                         else
                         {
-                            Color leafColor = BlockProperties.GetBlockColor(7);
+                            Color leafColor = BlockProperties.GetBlockColor(BlockID.Leaves);
                             sb.Draw(blankTexture, tileRect, new Color(
                                 (byte)(leafColor.R * brightness), (byte)(leafColor.G * brightness), (byte)(leafColor.B * brightness)));
                         }
                     }
-                    else if (blockId == 8) // Sapling
+                    else if (blockId == BlockID.Acorn) // Sapling
                     {
                         Color sapColor = new Color((byte)(50 * brightness), (byte)(160 * brightness), (byte)(50 * brightness));
                         sb.Draw(blankTexture, new Rectangle(x * tileSize + 6, y * tileSize + 5, 4, 11), sapColor);
                     }
-                    else if (blockId == 9) // Tall Grass (animated sway)
+                    else if (blockId == BlockID.TallGrass) // Tall Grass (animated sway)
                     {
                         int grassHash = x * 73856093 ^ y * 19349663;
                         float grassPhase = (grassHash & 0xFF) / 255f * MathHelper.TwoPi;
@@ -233,7 +233,7 @@ namespace Project_XNA
                             sb.Draw(blankTexture, new Rectangle(bx + (int)tipSway, by, 2, tipH), bladeColor);
                         }
                     }
-                    else if (blockId == 10) // Flower
+                    else if (blockId == BlockID.Flower) // Flower
                     {
                         Color stemColor = new Color((byte)(60 * brightness), (byte)(140 * brightness), (byte)(40 * brightness));
                         sb.Draw(blankTexture, new Rectangle(x * tileSize + 7, y * tileSize + 6, 2, 10), stemColor);
@@ -255,7 +255,7 @@ namespace Project_XNA
                     int fdamage;
                     if (mining.BlockDamage.TryGetValue(fp, out fdamage))
                     {
-                        int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : 50;
+                        int maxHp = BlockProperties.GetMaxHealth(blockId);
                         float damagePercent = (float)fdamage / maxHp;
                         int crackIndex = -1;
                         if (damagePercent >= 0.75f) crackIndex = 2;
@@ -277,7 +277,7 @@ namespace Project_XNA
                     float brightness = light / 15f;
                     Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
 
-                    if (blockId == 5) // Torch (animated flicker)
+                    if (blockId == BlockID.Torch) // Torch (animated flicker)
                     {
                         int flickHash = (int)(globalTime * 10f) ^ (x * 7 + y * 13);
                         int jitterX = (flickHash & 1) == 0 ? 0 : ((flickHash & 2) == 0 ? -1 : 1);
@@ -314,14 +314,14 @@ namespace Project_XNA
                             );
                         }
                     }
-                    else if (blockId != 0 && blockId != 6 && blockId != 7 && blockId != 8 && blockId != 9 && blockId != 10) // Solid terrain block
+                    else if (blockId != BlockID.Air && blockId != BlockID.Wood && blockId != BlockID.Leaves && blockId != BlockID.Acorn && blockId != BlockID.TallGrass && blockId != BlockID.Flower) // Solid terrain block
                     {
                         // Check for grass-topped dirt
                         bool isGrassTop = false;
-                        if (blockId == 1)
+                        if (blockId == BlockID.Dirt)
                         {
                             int aboveTile = world.GetTile(x, y - 1);
-                            isGrassTop = (y == 0) || (!BlockProperties.IsBlockSolid(aboveTile) && aboveTile != 6 && aboveTile != 7);
+                            isGrassTop = (y == 0) || (!BlockProperties.IsBlockSolid(aboveTile) && aboveTile != BlockID.Wood && aboveTile != BlockID.Leaves);
                         }
 
                         // Try sprite texture first
@@ -364,7 +364,7 @@ namespace Project_XNA
                         int damage;
                         if (mining.BlockDamage.TryGetValue(p, out damage))
                         {
-                            int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : 50;
+                            int maxHp = BlockProperties.GetMaxHealth(blockId);
                             float damagePercent = (float)damage / maxHp;
                             int crackIndex = -1;
                             if (damagePercent >= 0.75f) crackIndex = 2;

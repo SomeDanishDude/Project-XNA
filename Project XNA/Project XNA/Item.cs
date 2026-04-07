@@ -2,7 +2,7 @@ namespace Project_XNA
 {
     public struct Item
     {
-        public int ID;        // 0 = Empty, 1 = Dirt, 2 = Stone, 3 = Copper, 4 = Iron
+        public int ID;
         public int StackCount;
         public int MaxStack;
 
@@ -18,28 +18,12 @@ namespace Project_XNA
 
         public static string GetName(int id)
         {
-            switch (id)
-            {
-                case 1: return "Dirt";
-                case 2: return "Stone";
-                case 3: return "Copper";
-                case 4: return "Iron";
-                case 5: return "Torch";
-                case 6: return "Wood";
-                case 7: return "Leaves";
-                case 8: return "Acorn";
-                case 9: return "Tall Grass";
-                case 10: return "Flower";
-                case 11: return "Platform";
-                case 12: return "Workbench";
-                case 13: return "Dirt Wall";
-                default: return "Unknown";
-            }
+            return BlockRegistry.Get(id).Name;
         }
 
         public static int GetMaxStack(int id)
         {
-            return GameConfig.Items.DefaultMaxStack;
+            return BlockRegistry.Get(id).MaxStack;
         }
 
         public static Item Create(int id, int count)

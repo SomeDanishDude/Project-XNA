@@ -135,6 +135,7 @@
     <Compile Include="WorldRenderer.cs" />
     <Compile Include="SaveManager.cs" />
     <Compile Include="GameConfig.cs" />
+    <Compile Include="BlockRegistry.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Game.ico" />

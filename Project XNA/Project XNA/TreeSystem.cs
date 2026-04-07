@@ -41,7 +41,7 @@ namespace Project_XNA
             foreach (Point p in grownSaplings)
             {
                 SaplingTimers.Remove(p);
-                if (world.GetTile(p.X, p.Y) == 8)
+                if (world.GetTile(p.X, p.Y) == BlockID.Acorn)
                     GrowTree(p.X, p.Y, itemEntities);
             }
         }
@@ -54,14 +54,14 @@ namespace Project_XNA
 
             // Trace trunk upward
             int y = startY;
-            while (world.GetTile(startX, y) == 6)
+            while (world.GetTile(startX, y) == BlockID.Wood)
             {
                 woodBlocks.Add(new Point(startX, y));
                 y--;
             }
             // Trace trunk downward
             y = startY + 1;
-            while (world.GetTile(startX, y) == 6)
+            while (world.GetTile(startX, y) == BlockID.Wood)
             {
                 woodBlocks.Add(new Point(startX, y));
                 y++;
@@ -86,7 +86,7 @@ namespace Project_XNA
                         for (int d = 0; d < 4; d++)
                         {
                             Point nb = new Point(w.X + dx[d], w.Y + dy[d]);
-                            if (world.GetTile(nb.X, nb.Y) == 7 && !visited.Contains(nb))
+                            if (world.GetTile(nb.X, nb.Y) == BlockID.Leaves && !visited.Contains(nb))
                             {
                                 queue.Enqueue(nb);
                                 visited.Add(nb);
@@ -105,7 +105,7 @@ namespace Project_XNA
                     for (int d = 0; d < 4; d++)
                     {
                         Point adj = new Point(cur.X + dx[d], cur.Y + dy[d]);
-                        if (world.GetTile(adj.X, adj.Y) == 6 && !woodSet.Contains(adj))
+                        if (world.GetTile(adj.X, adj.Y) == BlockID.Wood && !woodSet.Contains(adj))
                         { foreignTrunk = true; break; }
                     }
                     if (foreignTrunk) continue;
@@ -115,7 +115,7 @@ namespace Project_XNA
                     for (int d = 0; d < 4; d++)
                     {
                         Point nb = new Point(cur.X + dx[d], cur.Y + dy[d]);
-                        if (!visited.Contains(nb) && world.GetTile(nb.X, nb.Y) == 7)
+                        if (!visited.Contains(nb) && world.GetTile(nb.X, nb.Y) == BlockID.Leaves)
                         {
                             visited.Add(nb);
                             queue.Enqueue(nb);
@@ -127,10 +127,10 @@ namespace Project_XNA
             // Destroy wood, drop Wood items
             foreach (Point w in woodBlocks)
             {
-                world.SetTile(w.X, w.Y, 0);
+                world.SetTile(w.X, w.Y, BlockID.Air);
                 world.PlayerPlacedBlocks.Remove(w);
                 Vector2 dropPos = new Vector2(w.X * world.TileSize + world.TileSize / 2f, w.Y * world.TileSize + world.TileSize / 2f);
-                itemEntities.Add(new ItemEntity(6, dropPos));
+                itemEntities.Add(new ItemEntity(BlockID.Wood, dropPos));
                 blockDamage.Remove(w);
                 blockDamageTimers.Remove(w);
             }
@@ -139,7 +139,7 @@ namespace Project_XNA
             Random rng = new Random(startX * 1000 + startY);
             foreach (Point l in leafBlocks)
             {
-                world.SetTile(l.X, l.Y, 0);
+                world.SetTile(l.X, l.Y, BlockID.Air);
                 world.PlayerPlacedBlocks.Remove(l);
                 blockDamage.Remove(l);
                 blockDamageTimers.Remove(l);
@@ -147,16 +147,16 @@ namespace Project_XNA
                 if (rng.Next(GameConfig.Trees.AcornDropChance) == 0)
                 {
                     Vector2 dropPos = new Vector2(l.X * world.TileSize + world.TileSize / 2f, l.Y * world.TileSize + world.TileSize / 2f);
-                    itemEntities.Add(new ItemEntity(8, dropPos));
+                    itemEntities.Add(new ItemEntity(BlockID.Acorn, dropPos));
                 }
             }
         }
 
         public void GrowTree(int baseX, int baseY, List<ItemEntity> itemEntities)
         {
-            if (world.GetTile(baseX, baseY) == 8)
+            if (world.GetTile(baseX, baseY) == BlockID.Acorn)
             {
-                world.SetTile(baseX, baseY, 0);
+                world.SetTile(baseX, baseY, BlockID.Air);
                 world.PlayerPlacedBlocks.Remove(new Point(baseX, baseY));
             }
 
@@ -166,8 +166,8 @@ namespace Project_XNA
 
             for (int ty = baseY; ty >= baseY - trunkHeight + 1; ty--)
             {
-                if (world.GetTile(baseX, ty) == 0)
-                    world.SetTile(baseX, ty, 6);
+                if (world.GetTile(baseX, ty) == BlockID.Air)
+                    world.SetTile(baseX, ty, BlockID.Wood);
             }
 
             int trunkTopY = baseY - trunkHeight + 1;
@@ -186,7 +186,7 @@ namespace Project_XNA
                     for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
                     {
                         if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
                     }
                 }
             }
@@ -199,7 +199,7 @@ namespace Project_XNA
                     for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
                     {
                         if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
                     }
                 }
             }
@@ -212,7 +212,7 @@ namespace Project_XNA
                     for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
                     {
                         if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == 0) world.SetTile(cx, cy, 7);
+                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
                     }
                 }
             }
