@@ -8,10 +8,12 @@ namespace Project_XNA
     public class WorldRenderer
     {
         private World world;
+        private Random rng;
 
         public WorldRenderer(World world)
         {
             this.world = world;
+            rng = new Random(42);
         }
 
         public void DrawWorld(
@@ -76,12 +78,12 @@ namespace Project_XNA
             {
                 float starAlpha = 1f - (currentSunlightLevel - 4f) / 8f;
                 starAlpha = MathHelper.Clamp(starAlpha, 0f, 1f);
-                Random starRand = new Random(42);
+                rng = new Random(42);
                 for (int s = 0; s < 80; s++)
                 {
-                    int sx = starRand.Next(vpW);
-                    int sy = starRand.Next((int)(vpH * 0.6f));
-                    int starSize = starRand.Next(1, 3);
+                    int sx = rng.Next(vpW);
+                    int sy = rng.Next((int)(vpH * 0.6f));
+                    int starSize = rng.Next(1, 3);
                     sb.Draw(blankTexture, new Rectangle(sx, sy, starSize, starSize),
                         new Color(255, 255, 255, (byte)(starAlpha * 255)));
                 }
@@ -304,13 +306,12 @@ namespace Project_XNA
                         int sparkTick = (int)(globalTime * 8f);
                         if (((sparkTick + x * 73 + y * 137) % 12) == 0)
                         {
-                            Random sr = new Random(sparkTick ^ (x * 31 + y * 17));
                             particles.Spawn(
                                 new Vector2(x * tileSize + 7 + jitterX, y * tileSize + 1),
-                                new Vector2((float)(sr.NextDouble() - 0.5) * 12f, -15f - (float)sr.NextDouble() * 10f),
-                                0.5f + (float)sr.NextDouble() * 0.5f,
-                                new Color(255, 180 + sr.Next(75), 30 + sr.Next(40)),
-                                1f + (float)sr.NextDouble()
+                                new Vector2((float)(rng.NextDouble() - 0.5) * 12f, -15f - (float)rng.NextDouble() * 10f),
+                                0.5f + (float)rng.NextDouble() * 0.5f,
+                                new Color(255, 180 + rng.Next(75), 30 + rng.Next(40)),
+                                1f + (float)rng.NextDouble()
                             );
                         }
                     }

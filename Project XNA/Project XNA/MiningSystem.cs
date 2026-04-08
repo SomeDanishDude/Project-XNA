@@ -22,7 +22,7 @@ namespace Project_XNA
             BlockDamage[key] += PickaxeDamage;
             BlockDamageTimers[key] = BlockHealDelay;
 
-            int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : GameConfig.Mining.DefaultBlockHealth;
+            int maxHp = BlockProperties.GetMaxHealth(blockId);
             return BlockDamage[key] >= maxHp;
         }
 
@@ -35,13 +35,6 @@ namespace Project_XNA
 
         public void DecayDamage(float dt)
         {
-            List<Point> healed = new List<Point>();
-            foreach (var kvp in BlockDamageTimers)
-            {
-                if (kvp.Value - dt <= 0f)
-                    healed.Add(kvp.Key);
-            }
-
             List<Point> keys = new List<Point>(BlockDamageTimers.Keys);
             foreach (Point key in keys)
             {
@@ -63,7 +56,7 @@ namespace Project_XNA
             Point key = new Point(x, y);
             int damage;
             if (!BlockDamage.TryGetValue(key, out damage)) return 0f;
-            int maxHp = blockId < BlockProperties.MaxHealth.Length ? BlockProperties.MaxHealth[blockId] : GameConfig.Mining.DefaultBlockHealth;
+            int maxHp = BlockProperties.GetMaxHealth(blockId);
             return (float)damage / maxHp;
         }
 

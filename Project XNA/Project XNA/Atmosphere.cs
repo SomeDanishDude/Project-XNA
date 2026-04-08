@@ -14,6 +14,7 @@ namespace Project_XNA
         public float WindTarget = GameConfig.Atmosphere.DefaultWindSpeed;
         public float WindChangeTimer = 0f;
         public float GlobalTime = 0f;
+        private Random rng = new Random();
 
         public Cloud[] Clouds;
         public static readonly int MaxClouds = GameConfig.Atmosphere.MaxClouds;
@@ -72,8 +73,8 @@ namespace Project_XNA
             WindChangeTimer -= dt;
             if (WindChangeTimer <= 0f)
             {
-                WindChangeTimer = GameConfig.Atmosphere.MinWindChangeTime + (float)(new Random((int)(GlobalTime * 1000))).NextDouble() * GameConfig.Atmosphere.WindChangeTimeRange;
-                WindTarget = (float)(new Random((int)(GlobalTime * 1000) + 1)).NextDouble() * 2f - 1f;
+                WindChangeTimer = GameConfig.Atmosphere.MinWindChangeTime + (float)rng.NextDouble() * GameConfig.Atmosphere.WindChangeTimeRange;
+                WindTarget = (float)rng.NextDouble() * 2f - 1f;
             }
             WindSpeed = MathHelper.Lerp(WindSpeed, WindTarget, dt * GameConfig.Atmosphere.WindLerpRate);
         }

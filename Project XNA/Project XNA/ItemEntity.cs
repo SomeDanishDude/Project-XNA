@@ -1,3 +1,4 @@
+using System;
 using Microsoft.Xna.Framework;
 
 namespace Project_XNA
@@ -33,7 +34,7 @@ namespace Project_XNA
             Despawned = false;
         }
 
-        public void Update(float deltaTime, Rectangle playerBounds)
+        public void Update(float deltaTime, Rectangle playerBounds, World world)
         {
             Lifetime += deltaTime;
 
@@ -45,6 +46,22 @@ namespace Project_XNA
 
             // Friction
             Velocity.X *= GameConfig.Items.ItemFriction;
+
+            // Tile collision
+            int tileSize = world.TileSize;
+            int tileAtFeetX = (int)Math.Floor(Position.X / tileSize);
+            int tileAtFeetY = (int)Math.Floor((Position.Y + 4) / tileSize);
+            if (BlockProperties.IsBlockSolid(world.GetTile(tileAtFeetX, tileAtFeetY)))
+            {
+                Position.Y = tileAtFeetY * tileSize - 4;
+                Velocity.Y = 0;
+                Velocity.X *= 0.8f;
+            }
+
+            int tileAtSideX = (int)Math.Floor((Position.X + Math.Sign(Velocity.X) * 4) / tileSize);
+            int tileAtSideY = (int)Math.Floor(Position.Y / tileSize);
+            if (BlockProperties.IsBlockSolid(world.GetTile(tileAtSideX, tileAtSideY)))
+                Velocity.X = -Velocity.X * 0.5f;
 
             // After pickup delay, start magnetizing towards the player
             if (Lifetime > GameConfig.Items.PickupDelay)

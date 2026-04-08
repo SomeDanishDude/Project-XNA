@@ -29,10 +29,17 @@ namespace Project_XNA
             gridY = (vpH - gridH) / 2;
         }
 
+        private void GetHotbarLayout(Inventory inv, int vpW, int vpH, out int hotbarStartX, out int hotbarY, out int hotbarWidth)
+        {
+            hotbarWidth = inv.HotbarSize * (SlotSize + SlotPad) - SlotPad;
+            hotbarStartX = (vpW - hotbarWidth) / 2;
+            hotbarY = vpH - SlotSize - 10;
+        }
+
         /// <summary>
         /// Updates inventory interaction logic. Returns true if the inventory should be closed.
         /// </summary>
-        public bool UpdateInventory(KeyboardState kb, KeyboardState prevKb, MouseState mouse, MouseState prevMouse, Inventory inv, int vpW, int vpH)
+        public bool UpdateInventory(KeyboardState kb, KeyboardState prevKb, MouseState mouse, MouseState prevMouse, Inventory inv, int vpW, int vpH, int station = 0)
         {
             // Close inventory
             if ((kb.IsKeyDown(Keys.Escape) && !prevKb.IsKeyDown(Keys.Escape)) ||
@@ -153,7 +160,7 @@ namespace Project_XNA
             }
 
             // Crafting panel -- click to craft
-            List<Recipe> available = CraftingSystem.GetAvailableRecipes(inv, 0);
+            List<Recipe> available = CraftingSystem.GetAvailableRecipes(inv, station);
             int craftX = gridX - CraftPanelW - 16;
             int craftY = gridY;
             int recipeH = 36;
@@ -192,7 +199,7 @@ namespace Project_XNA
         /// Call between SpriteBatch.Begin/End externally, or this manages its own batch.
         /// Note: caller should draw the game world first, then call this. This draws the overlay, grid, crafting, and held item.
         /// </summary>
-        public void DrawInventory(SpriteBatch sb, Texture2D pixel, MouseState mouse, Inventory inv, int vpW, int vpH)
+        public void DrawInventory(SpriteBatch sb, Texture2D pixel, MouseState mouse, Inventory inv, int vpW, int vpH, int station = 0)
         {
             // Dark overlay
             sb.Draw(pixel, new Rectangle(0, 0, vpW, vpH), new Color(0, 0, 0, 150));
@@ -274,7 +281,7 @@ namespace Project_XNA
             sb.Draw(pixel, new Rectangle(craftX - 8, craftY - 30, CraftPanelW + 16, gridH + 80), new Color(20, 20, 30, 200));
             PixelFont.DrawText(sb, pixel, "CRAFTING", craftX, craftY - 24, 2, Color.White, Color.Black);
 
-            List<Recipe> available = CraftingSystem.GetAvailableRecipes(inv, 0);
+            List<Recipe> available = CraftingSystem.GetAvailableRecipes(inv, station);
             int recipeH = 36;
             int maxVisible = gridH / recipeH;
 
@@ -353,11 +360,10 @@ namespace Project_XNA
             }
 
             // Hotbar (bottom-center)
+            int hotbarStartX, hotbarY, hotbarWidth;
+            GetHotbarLayout(inv, vpW, vpH, out hotbarStartX, out hotbarY, out hotbarWidth);
             int slotSize = SlotSize;
             int slotPadding = SlotPad;
-            int hotbarWidth = inv.HotbarSize * (slotSize + slotPadding) - slotPadding;
-            int hotbarStartX = (vpW - hotbarWidth) / 2;
-            int hotbarY = vpH - slotSize - 10;
 
             for (int i = 0; i < inv.HotbarSize; i++)
             {
@@ -417,12 +423,9 @@ namespace Project_XNA
         public bool IsMouseOverHUD(MouseState mouse, Inventory inv, int vpW, int vpH)
         {
             // Check hotbar area
-            int slotSize = SlotSize;
-            int slotPadding = SlotPad;
-            int hotbarWidth = inv.HotbarSize * (slotSize + slotPadding) - slotPadding;
-            int hotbarStartX = (vpW - hotbarWidth) / 2;
-            int hotbarY = vpH - slotSize - 10;
-            Rectangle hotbarRect = new Rectangle(hotbarStartX, hotbarY, hotbarWidth, slotSize);
+            int hotbarStartX, hotbarY, hotbarWidth;
+            GetHotbarLayout(inv, vpW, vpH, out hotbarStartX, out hotbarY, out hotbarWidth);
+            Rectangle hotbarRect = new Rectangle(hotbarStartX, hotbarY, hotbarWidth, SlotSize);
             if (hotbarRect.Contains(mouse.X, mouse.Y)) return true;
 
             // Check health bar area
@@ -437,16 +440,13 @@ namespace Project_XNA
         /// </summary>
         public int GetClickedHotbarSlot(MouseState mouse, Inventory inv, int vpW, int vpH)
         {
-            int slotSize = SlotSize;
-            int slotPadding = SlotPad;
-            int hotbarWidth = inv.HotbarSize * (slotSize + slotPadding) - slotPadding;
-            int hotbarStartX = (vpW - hotbarWidth) / 2;
-            int hotbarY = vpH - slotSize - 10;
+            int hotbarStartX, hotbarY, hotbarWidth;
+            GetHotbarLayout(inv, vpW, vpH, out hotbarStartX, out hotbarY, out hotbarWidth);
 
             for (int i = 0; i < inv.HotbarSize; i++)
             {
-                int slotX = hotbarStartX + i * (slotSize + slotPadding);
-                Rectangle slotRect = new Rectangle(slotX, hotbarY, slotSize, slotSize);
+                int slotX = hotbarStartX + i * (SlotSize + SlotPad);
+                Rectangle slotRect = new Rectangle(slotX, hotbarY, SlotSize, SlotSize);
                 if (slotRect.Contains(mouse.X, mouse.Y))
                     return i;
             }

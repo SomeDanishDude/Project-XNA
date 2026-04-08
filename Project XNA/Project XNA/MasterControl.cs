@@ -52,6 +52,11 @@ namespace Project_XNA
         bool targetInRange;
         bool smartCursorEnabled = false;
 
+        private static readonly Keys[] numKeys = new Keys[] {
+            Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5,
+            Keys.D6, Keys.D7, Keys.D8, Keys.D9, Keys.D0
+        };
+
 #if DEBUG
         bool debugFastTime = false;
         bool debugOverlayVisible = false;
@@ -245,7 +250,7 @@ namespace Project_XNA
             }
             circleTexture.SetData(circleData);
 
-            tileTextures = new Texture2D[11];
+            tileTextures = new Texture2D[14];
             tileTextures[1] = TryLoadTexture("Tiles/dirt");
             tileTextures[2] = TryLoadTexture("Tiles/stone");
             tileTextures[3] = TryLoadTexture("Tiles/copper_ore");
@@ -269,6 +274,10 @@ namespace Project_XNA
             for (int i = 0; i < 3; i++)
                 if (crackTextures[i] != null) crackTextures[i].Dispose();
             if (circleTexture != null) circleTexture.Dispose();
+            if (grassTopTexture != null) grassTopTexture.Dispose();
+            if (tileTextures != null)
+                for (int i = 0; i < tileTextures.Length; i++)
+                    if (tileTextures[i] != null) tileTextures[i].Dispose();
         }
 
         // =========================================================
@@ -359,6 +368,12 @@ namespace Project_XNA
             }
             else if (action == MenuAction.SaveAndQuit)
             {
+                // Return held item to inventory before saving
+                if (!inventoryUI.HeldItem.IsEmpty)
+                {
+                    inventory.AddItem(inventoryUI.HeldItem.ID, inventoryUI.HeldItem.StackCount);
+                    inventoryUI.HeldItem = Item.Empty;
+                }
                 SaveManager.Save(world, currentWorldSeed, player, inventory,
                     dayNight, trees, itemEntities);
                 worldInitialized = false;
@@ -385,7 +400,8 @@ namespace Project_XNA
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
 
-            bool shouldClose = inventoryUI.UpdateInventory(keyboard, prevKeyboard, mouse, prevMouse, inventory, vpW, vpH);
+            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Mining.InteractionRange);
+            bool shouldClose = inventoryUI.UpdateInventory(keyboard, prevKeyboard, mouse, prevMouse, inventory, vpW, vpH, station);
             if (shouldClose)
                 currentState = GameState.Playing;
         }
@@ -611,6 +627,7 @@ namespace Project_XNA
                             {
                                 int placedId = selected.ID;
 
+                                bool canPlace = true;
                                 if (placedId == BlockID.Acorn)
                                 {
                                     int below = world.GetTile(targetTileX, targetTileY + 1);
@@ -620,19 +637,21 @@ namespace Project_XNA
                                     {
                                         if (world.GetTile(targetTileX, checkY) != BlockID.Air) { hasSpace = false; break; }
                                     }
-                                    if (!onDirt || !hasSpace) goto skipPlace;
+                                    canPlace = onDirt && hasSpace;
                                 }
 
-                                inventory.ConsumeSelected();
-                                world.SetTile(targetTileX, targetTileY, placedId);
-                                world.PlayerPlacedBlocks.Add(new Point(targetTileX, targetTileY));
-                                mining.MiningCooldown = mining.PickaxeCooldownMax;
+                                if (canPlace)
+                                {
+                                    inventory.ConsumeSelected();
+                                    world.SetTile(targetTileX, targetTileY, placedId);
+                                    world.PlayerPlacedBlocks.Add(new Point(targetTileX, targetTileY));
+                                    mining.MiningCooldown = mining.PickaxeCooldownMax;
 
-                                if (placedId == BlockID.Acorn)
-                                    trees.SaplingTimers[new Point(targetTileX, targetTileY)] = TreeSystem.SaplingGrowthTime;
+                                    if (placedId == BlockID.Acorn)
+                                        trees.SaplingTimers[new Point(targetTileX, targetTileY)] = TreeSystem.SaplingGrowthTime;
 
-                                lighting.UpdateLighting(targetTileX, targetTileY);
-                            skipPlace:;
+                                    lighting.UpdateLighting(targetTileX, targetTileY);
+                                }
                             }
                         }
                     }
@@ -651,7 +670,6 @@ namespace Project_XNA
             trees.UpdateSaplings(dt, itemEntities);
 
             // --- HOTBAR ---
-            Keys[] numKeys = new Keys[] { Keys.D1, Keys.D2, Keys.D3, Keys.D4, Keys.D5, Keys.D6, Keys.D7, Keys.D8, Keys.D9, Keys.D0 };
             for (int i = 0; i < numKeys.Length; i++)
             {
                 if (keyboard.IsKeyDown(numKeys[i]) && prevKeyboard.IsKeyUp(numKeys[i]))
@@ -679,19 +697,6 @@ namespace Project_XNA
             }
             prevScrollValue = mouse.ScrollWheelValue;
 
-            // T key: convert 1 dirt to 1 torch (legacy hack)
-            if (keyboard.IsKeyDown(Keys.T) && prevKeyboard.IsKeyUp(Keys.T))
-            {
-                Item sel = inventory.Slots[inventory.SelectedSlot];
-                if (sel.ID == BlockID.Dirt && sel.StackCount > 0)
-                {
-                    inventory.Slots[inventory.SelectedSlot].StackCount--;
-                    if (inventory.Slots[inventory.SelectedSlot].StackCount <= 0)
-                        inventory.Slots[inventory.SelectedSlot] = Item.Empty;
-                    inventory.AddItem(BlockID.Torch, 1);
-                }
-            }
-
             // Hotbar click
             int clickedSlot = inventoryUI.GetClickedHotbarSlot(mouse, inventory, vpW, vpH);
             if (clickedSlot >= 0 && mouse.LeftButton == ButtonState.Pressed && prevMouse.LeftButton == ButtonState.Released)
@@ -700,24 +705,9 @@ namespace Project_XNA
             // --- ITEM ENTITIES ---
             for (int i = itemEntities.Count - 1; i >= 0; i--)
             {
-                itemEntities[i].Update(dt, player.Bounds);
+                itemEntities[i].Update(dt, player.Bounds, world);
 
                 ItemEntity ie = itemEntities[i];
-                int tileAtFeetX = (int)Math.Floor(ie.Position.X / tileSize);
-                int tileAtFeetY = (int)Math.Floor((ie.Position.Y + 4) / tileSize);
-
-                if (BlockProperties.IsBlockSolid(world.GetTile(tileAtFeetX, tileAtFeetY)))
-                {
-                    ie.Position.Y = tileAtFeetY * tileSize - 4;
-                    ie.Velocity.Y = 0;
-                    ie.Velocity.X *= 0.8f;
-                }
-
-                int tileAtSideX = (int)Math.Floor((ie.Position.X + Math.Sign(ie.Velocity.X) * 4) / tileSize);
-                int tileAtSideY = (int)Math.Floor(ie.Position.Y / tileSize);
-                if (BlockProperties.IsBlockSolid(world.GetTile(tileAtSideX, tileAtSideY)))
-                    ie.Velocity.X = -ie.Velocity.X * 0.5f;
-
                 if (ie.Collected)
                 {
                     inventory.AddItem(ie.ItemID, 1);
@@ -836,8 +826,9 @@ namespace Project_XNA
             MouseState mouse = Mouse.GetState();
 
             // DrawInventory handles its own dark overlay
+            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Mining.InteractionRange);
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
-            inventoryUI.DrawInventory(spriteBatch, blankTexture, mouse, inventory, vpW, vpH);
+            inventoryUI.DrawInventory(spriteBatch, blankTexture, mouse, inventory, vpW, vpH, station);
             spriteBatch.End();
         }
 
