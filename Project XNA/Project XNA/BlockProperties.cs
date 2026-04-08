@@ -9,9 +9,6 @@ namespace Project_XNA
             return BlockRegistry.Get(blockId).MaxHealth;
         }
 
-        // Keep the array for backwards compatibility with MiningSystem
-        public static readonly int[] MaxHealth = new int[] { 0, 50, 150, 200, 300, 5, 40, 5, 1, 1, 1, 20, 80, 30 };
-
         public static Color GetBlockColor(int blockId)
         {
             return BlockRegistry.Get(blockId).Color;

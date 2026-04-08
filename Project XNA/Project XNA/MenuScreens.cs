@@ -432,9 +432,7 @@ namespace Project_XNA
             DrawButton(spriteBatch, blankTexture, btnX, btnStartY, halfW, btnH, "<", 2, bgLeft, borderLeft);
 
             // Zoom value display
-            string zoomText = ((int)(cameraZoom * 100)).ToString() + ".";
-            // Format as X.XXX
-            zoomText = cameraZoom.ToString("0.00") + "X";
+            string zoomText = cameraZoom.ToString("0.00") + "X";
             int valW = PixelFont.MeasureText(zoomText, 2);
             // Don't draw in button area, use a gap
             // Right button (>)

@@ -74,6 +74,20 @@ namespace Project_XNA
         }
 
         /// <summary>
+        /// Returns the BlockID of a nearby crafting station, or BlockID.Air if none found.
+        /// </summary>
+        public int GetNearbyStation(Rectangle playerBounds, int range)
+        {
+            int cx = playerBounds.Center.X / TileSize;
+            int cy = playerBounds.Center.Y / TileSize;
+            for (int x = cx - range; x <= cx + range; x++)
+                for (int y = cy - range; y <= cy + range; y++)
+                    if (GetTile(x, y) == BlockID.Workbench)
+                        return BlockID.Workbench;
+            return BlockID.Air;
+        }
+
+        /// <summary>
         /// Checks if a rectangle overlaps with any solid block in the world.
         /// </summary>
         public bool CheckCollision(Rectangle rect)
