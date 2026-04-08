@@ -16,6 +16,7 @@ A **Terraria-style 2D sandbox game** built with **C#** and **Microsoft XNA Frame
 ```
 Project-XNA/
 ├── CLAUDE.md                          # This file
+├── README.md                          # Project README
 ├── Project XNA.sln                    # Visual Studio 2010 solution
 ├── generate_sprites.ps1               # PowerShell script to generate tile sprites
 └── Project XNA/
@@ -26,6 +27,7 @@ Project-XNA/
     │   ├── MasterControl.cs           # Main game class (orchestrator)
     │   ├── Program.cs                 # Entry point
     │   ├── GameState.cs               # Game state enum
+    │   ├── GameConfig.cs              # Centralized game constants
     │   ├── World.cs                   # Tile grid and collision
     │   ├── WorldGenerator.cs          # Procedural terrain generation
     │   ├── WorldRenderer.cs           # World rendering pipeline
@@ -44,10 +46,12 @@ Project-XNA/
     │   ├── DayNightCycle.cs           # Time and light cycle
     │   ├── Atmosphere.cs              # Sky, clouds, background
     │   ├── ParticleSystem.cs          # Visual particle effects
-    │   ├── BlockProperties.cs         # Block metadata
+    │   ├── BlockProperties.cs         # Block metadata (delegates to BlockRegistry)
+    │   ├── BlockRegistry.cs           # Data-driven block/item definitions
     │   ├── NoiseGenerator.cs          # Perlin noise for terrain
     │   ├── PixelFont.cs               # Custom pixel font rendering
-    │   └── MenuScreens.cs            # Main menu and UI screens
+    │   ├── MenuScreens.cs             # Main menu, settings, and UI screens
+    │   └── SaveManager.cs             # GZip binary save/load system
     └── Project XNAContent/            # Content pipeline project
         ├── Project XNAContent.contentproj
         └── Tiles/                     # 16×16 tile sprites (PNG)
@@ -102,20 +106,23 @@ The `GameState` enum controls game flow:
 - `Playing` — Active gameplay
 - `Inventory` — Inventory/crafting screen open
 - `Paused` — Game paused
+- `Settings` — Settings screen (accessible from main menu and pause menu)
 
 ### System Breakdown
 
 | System | Files | Responsibility |
 |--------|-------|----------------|
-| **Core** | `MasterControl.cs`, `Program.cs`, `GameState.cs` | Game loop, state management, input |
+| **Core** | `MasterControl.cs`, `Program.cs`, `GameState.cs`, `GameConfig.cs` | Game loop, state management, input, constants |
 | **World** | `World.cs`, `WorldGenerator.cs`, `NoiseGenerator.cs` | Tile grid, procedural terrain, Perlin noise |
+| **Block Data** | `BlockRegistry.cs`, `BlockProperties.cs` | Data-driven block definitions, `BlockID` constants, metadata lookups |
 | **Rendering** | `WorldRenderer.cs`, `PlayerRenderer.cs`, `Atmosphere.cs`, `PixelFont.cs` | All visual output |
 | **Player** | `Player.cs`, `Camera2D.cs` | Physics, movement, health, camera tracking |
 | **Inventory & Items** | `Inventory.cs`, `InventoryUI.cs`, `Item.cs`, `ItemEntity.cs` | 50-slot inventory, item stacking (max 999) |
 | **Crafting** | `CraftingSystem.cs`, `Recipe.cs` | Recipe-based crafting with workbench |
-| **Mining** | `MiningSystem.cs`, `BlockProperties.cs` | Block destruction with durability |
+| **Mining** | `MiningSystem.cs` | Block destruction with durability |
 | **Environment** | `DayNightCycle.cs`, `LightingEngine.cs`, `TreeSystem.cs`, `ParticleSystem.cs` | Lighting (15 levels), day/night, trees, particles |
-| **UI** | `MenuScreens.cs`, `InventoryUI.cs` | Menus, HUD, inventory screen |
+| **UI** | `MenuScreens.cs`, `InventoryUI.cs` | Menus, settings, HUD, inventory screen |
+| **Persistence** | `SaveManager.cs` | GZip-compressed binary save/load for world, player, inventory |
 
 ### Item IDs
 
@@ -164,9 +171,10 @@ Uses **conventional commits**:
 - **No test suite** — No unit tests or test framework configured
 - **No CI/CD** — No GitHub Actions, Azure Pipelines, or other CI configured
 - **No linting/formatting** — No `.editorconfig`, StyleCop, or analyzer configuration
-- **No README** — Was deleted early in project history
 - **Content pipeline:** Textures are compiled from PNG → XNB via XNA Content Pipeline (TextureImporter/TextureProcessor)
-- **Recent refactor:** The codebase was split from a monolithic 2865-line `Game1.cs` into 25 focused files — maintain this modular structure
+- **Recent refactor:** The codebase was split from a monolithic 2865-line `Game1.cs` into 25+ focused files — maintain this modular structure
+- **Block IDs:** All block/item IDs are defined as named constants in `BlockID` static class — never use raw integer IDs
+- **Save format:** GZip-compressed binary via `SaveManager` — saves to `%AppData%/ProjectXNA/`
 
 ## Key Guidance for AI Assistants
 
@@ -178,3 +186,5 @@ Uses **conventional commits**:
 6. **No external dependencies** — The project only uses XNA Framework assemblies. Don't introduce NuGet packages or external libraries without discussion.
 7. **Content pipeline** — New textures go in `Project XNAContent/Tiles/` as PNG files and must be registered in `Project XNAContent.contentproj`.
 8. **Windows-only** — This targets Windows x86 with XNA 4.0. Don't add cross-platform abstractions unless migrating to MonoGame.
+9. **Use BlockID constants** — Always use `BlockID.Dirt`, `BlockID.Stone`, etc. instead of raw integer IDs. New blocks must be registered in `BlockRegistry`.
+10. **Always create a PR** — After EVERY change, commit, and push, ALWAYS create a pull request. Every set of changes must have an associated PR targeting the `Alpha` branch. No exceptions — do not leave changes on a branch without a PR.
