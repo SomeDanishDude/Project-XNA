@@ -22,6 +22,34 @@ namespace Project_XNA
             public const int SpawnYOffset = 4;
             public const float VelocityDeadzone = 0.05f;
             public const float DirectionThreshold = 0.1f;
+            public const float InvincibilityDuration = 0.8f;
+            public const float KnockbackX = 3.5f;
+            public const float KnockbackY = -3.5f;
+            public const float HealthRegenInterval = 5f;
+            public const int HealthRegenAmount = 1;
+            public const int MeleeDamage = 30;
+            public const float MeleeRange = 36f;
+            public const float MeleeCooldown = 0.35f;
+        }
+
+        public static class Enemies
+        {
+            public const int MaxConcurrent = 6;
+            public const float SpawnInterval = 4f;
+            public const float SpawnEdgeMargin = 240f;
+            public const float Gravity = 0.3f;
+            public const float MaxFallSpeed = 6f;
+            public const int SlimeWidth = 18;
+            public const int SlimeHeight = 14;
+            public const int SlimeMaxHealth = 50;
+            public const int SlimeContactDamage = 12;
+            public const float SlimeAggroRange = 200f;
+            public const float SlimeHopSpeedX = 1.4f;
+            public const float SlimeHopSpeedY = -3.2f;
+            public const float SlimeHopCooldownMin = 0.6f;
+            public const float SlimeHopCooldownMax = 1.4f;
+            public const float HurtFlashDuration = 0.12f;
+            public const float DeathFadeDuration = 0.4f;
         }
 
         public static class Mining
