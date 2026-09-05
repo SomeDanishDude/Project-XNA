@@ -117,6 +117,7 @@ namespace Project_XNA
             world.Initialize(width, height);
             worldGen = new WorldGenerator();
             worldGen.Generate(world, currentWorldSeed);
+            world.RebuildCaches();
 
             int spawnX = width / 2;
             int spawnY = worldGen.FindSpawnY(world, spawnX);
@@ -152,6 +153,7 @@ namespace Project_XNA
             world.Initialize(data.WorldWidth, data.WorldHeight);
             Array.Copy(data.Tiles, world.Tiles, data.Tiles.Length);
             world.PlayerPlacedBlocks = data.PlayerPlacedBlocks;
+            world.RebuildCaches();
 
             worldGen = new WorldGenerator();
 
@@ -250,7 +252,7 @@ namespace Project_XNA
             }
             circleTexture.SetData(circleData);
 
-            tileTextures = new Texture2D[14];
+            tileTextures = new Texture2D[BlockID.Count];
             tileTextures[1] = TryLoadTexture("Tiles/dirt");
             tileTextures[2] = TryLoadTexture("Tiles/stone");
             tileTextures[3] = TryLoadTexture("Tiles/copper_ore");

@@ -136,6 +136,8 @@
     <Compile Include="SaveManager.cs" />
     <Compile Include="GameConfig.cs" />
     <Compile Include="BlockRegistry.cs" />
+    <Compile Include="TileVariant.cs" />
+    <Compile Include="DrawUtil.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Game.ico" />

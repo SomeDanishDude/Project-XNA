@@ -11,6 +11,10 @@ namespace Project_XNA
         public Dictionary<Point, float> SaplingTimers = new Dictionary<Point, float>();
         public static readonly float SaplingGrowthTime = GameConfig.Trees.SaplingGrowthTime;
 
+        /// <summary>Tiles removed by the most recent ChopTree call (for visual effects).</summary>
+        public List<Point> LastChoppedWood = new List<Point>();
+        public List<Point> LastChoppedLeaves = new List<Point>();
+
         public TreeSystem(World world, LightingEngine lighting)
         {
             this.world = world;
@@ -49,8 +53,10 @@ namespace Project_XNA
         public void ChopTree(int startX, int startY, List<ItemEntity> itemEntities,
             Dictionary<Point, int> blockDamage, Dictionary<Point, float> blockDamageTimers)
         {
-            List<Point> woodBlocks = new List<Point>();
-            List<Point> leafBlocks = new List<Point>();
+            List<Point> woodBlocks = LastChoppedWood;
+            List<Point> leafBlocks = LastChoppedLeaves;
+            woodBlocks.Clear();
+            leafBlocks.Clear();
 
             // Trace trunk upward
             int y = startY;

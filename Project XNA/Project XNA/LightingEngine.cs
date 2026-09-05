@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Microsoft.Xna.Framework;
 
 namespace Project_XNA
 {
@@ -7,6 +8,14 @@ namespace Project_XNA
     {
         private World world;
         public int CurrentSunlightLevel = GameConfig.Lighting.MaxLightLevel;
+
+        // Reused BFS queues (avoid reallocating on every recompute)
+        private Queue<int> queueX = new Queue<int>();
+        private Queue<int> queueY = new Queue<int>();
+        private Queue<byte> queueL = new Queue<byte>();
+
+        private static readonly int[] dx4 = new int[] { -1, 1, 0, 0 };
+        private static readonly int[] dy4 = new int[] { 0, 0, -1, 1 };
 
         public LightingEngine(World world)
         {
@@ -22,57 +31,75 @@ namespace Project_XNA
             }
         }
 
+        /// <summary>
+        /// Full relight of the world. Cost is bounded by the sunlit band plus a box around each light
+        /// source instead of the whole tile array, so it stays cheap on 8400x2400 worlds.
+        /// </summary>
         public void RecomputeGlobalLighting()
         {
             // Phase 1: Clear all light to 0
             Array.Clear(world.Light, 0, world.Light.Length);
 
-            // Phase 2: Sunlight columns — walk each column top-to-bottom
+            // Phase 2: Sunlight columns - walk each column top-to-bottom until the first opaque tile
+            int deepestSunlit = 0;
             for (int x = 0; x < world.Width; x++)
             {
                 for (int y = 0; y < world.Height; y++)
                 {
                     if (!world.IsBlockOpaque(world.Tiles[x, y]))
+                    {
                         world.Light[x, y] = (byte)CurrentSunlightLevel;
+                        if (y > deepestSunlit) deepestSunlit = y;
+                    }
                     else
                         break;
                 }
             }
 
-            // Phase 3: Seed torches
-            for (int x = 0; x < world.Width; x++)
-                for (int y = 0; y < world.Height; y++)
-                    if (world.Tiles[x, y] == BlockID.Torch)
-                        world.Light[x, y] = (byte)GameConfig.Lighting.MaxLightLevel;
+            // Phase 3: Seed light-emitting tiles (torches, glowing fungus...)
+            foreach (Point p in world.LightSources)
+            {
+                byte e = BlockProperties.GetLightEmission(world.Tiles[p.X, p.Y]);
+                if (e > world.Light[p.X, p.Y]) world.Light[p.X, p.Y] = e;
+            }
 
-            // Phase 4: BFS spread over entire world
-            SpreadLightRegion(0, 0, world.Width, world.Height);
+            // Phase 4: Seed the BFS only where light can exist: the sunlit band and boxes around light sources
+            int radius = GameConfig.Lighting.MaxLightLevel + 1;
+            SeedRegion(0, 0, world.Width, Math.Min(world.Height, deepestSunlit + 2));
+            foreach (Point p in world.LightSources)
+                SeedRegion(p.X - radius, p.Y - radius, p.X + radius + 1, p.Y + radius + 1);
+            RunSpread();
         }
 
+        /// <summary>Seeds the boundary tiles of a region and spreads light from them (legacy entry point).</summary>
         public void SpreadLightRegion(int minX, int minY, int maxX, int maxY)
         {
-            Queue<int> queueX = new Queue<int>();
-            Queue<int> queueY = new Queue<int>();
-            Queue<byte> queueL = new Queue<byte>();
+            SeedRegion(minX, minY, maxX, maxY);
+            RunSpread();
+        }
 
-            int[] sdx = new int[] { -1, 1, 0, 0 };
-            int[] sdy = new int[] { 0, 0, -1, 1 };
+        /// <summary>Enqueues every lit tile in the region that has a darker neighbour (a light/dark boundary).</summary>
+        private void SeedRegion(int minX, int minY, int maxX, int maxY)
+        {
+            if (minX < 0) minX = 0;
+            if (minY < 0) minY = 0;
+            if (maxX > world.Width) maxX = world.Width;
+            if (maxY > world.Height) maxY = world.Height;
 
-            // Optimized seeding: only seed tiles on light/dark boundaries
             for (int x = minX; x < maxX; x++)
             {
                 for (int y = minY; y < maxY; y++)
                 {
-                    byte l = world.GetLight(x, y);
+                    byte l = world.Light[x, y];
                     if (l <= 1) continue;
 
                     bool needsSpread = false;
                     for (int d = 0; d < 4; d++)
                     {
-                        int nx = x + sdx[d];
-                        int ny = y + sdy[d];
-                        if (nx < minX || nx >= maxX || ny < minY || ny >= maxY) continue;
-                        if (world.GetLight(nx, ny) < l - 1)
+                        int nx = x + dx4[d];
+                        int ny = y + dy4[d];
+                        if (nx < 0 || nx >= world.Width || ny < 0 || ny >= world.Height) continue;
+                        if (world.Light[nx, ny] < l - 1)
                         {
                             needsSpread = true;
                             break;
@@ -86,11 +113,11 @@ namespace Project_XNA
                     }
                 }
             }
+        }
 
-            // BFS spread
-            int[] dx = new int[] { -1, 1, 0, 0 };
-            int[] dy = new int[] { 0, 0, -1, 1 };
-
+        /// <summary>Breadth-first light propagation from everything currently queued.</summary>
+        private void RunSpread()
+        {
             while (queueX.Count > 0)
             {
                 int x = queueX.Dequeue();
@@ -99,16 +126,17 @@ namespace Project_XNA
 
                 for (int d = 0; d < 4; d++)
                 {
-                    int nx = x + dx[d];
-                    int ny = y + dy[d];
+                    int nx = x + dx4[d];
+                    int ny = y + dy4[d];
+                    if (nx < 0 || nx >= world.Width || ny < 0 || ny >= world.Height) continue;
 
-                    int neighborTile = world.GetTile(nx, ny);
+                    int neighborTile = world.Tiles[nx, ny];
                     int reduction = world.IsBlockOpaque(neighborTile) ? GameConfig.Lighting.OpaqueReduction : GameConfig.Lighting.TransparentReduction;
                     int newLevel = level - reduction;
 
-                    if (newLevel > 0 && newLevel > world.GetLight(nx, ny))
+                    if (newLevel > 0 && newLevel > world.Light[nx, ny])
                     {
-                        world.SetLight(nx, ny, (byte)newLevel);
+                        world.Light[nx, ny] = (byte)newLevel;
                         queueX.Enqueue(nx);
                         queueY.Enqueue(ny);
                         queueL.Enqueue((byte)newLevel);
@@ -117,6 +145,7 @@ namespace Project_XNA
             }
         }
 
+        /// <summary>Local relight around a changed tile (radius GameConfig.Lighting.LightUpdateRadius).</summary>
         public void UpdateLighting(int centerX, int centerY)
         {
             int radius = GameConfig.Lighting.LightUpdateRadius;
@@ -144,11 +173,16 @@ namespace Project_XNA
                 }
             }
 
-            // Phase 3: Re-seed torches
+            // Phase 3: Re-seed light emitters in the radius
             for (int x = centerX - radius; x <= centerX + radius; x++)
+            {
                 for (int y = centerY - radius; y <= centerY + radius; y++)
-                    if (world.GetTile(x, y) == BlockID.Torch)
-                        world.SetLight(x, y, 15);
+                {
+                    byte e = BlockProperties.GetLightEmission(world.GetTile(x, y));
+                    if (e > 0 && e > world.GetLight(x, y))
+                        world.SetLight(x, y, e);
+                }
+            }
 
             // Phase 4: BFS spread
             SpreadLightRegion(centerX - radius - 1, centerY - radius - 1, centerX + radius + 2, centerY + radius + 2);

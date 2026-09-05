@@ -30,5 +30,26 @@ namespace Project_XNA
         {
             return Vector2.Transform(screenPosition, Matrix.Invert(GetViewMatrix(viewport)));
         }
+
+        /// <summary>Half extents of the visible world area in pixels (viewport / 2 / zoom).</summary>
+        public Vector2 GetHalfViewSize(Viewport viewport)
+        {
+            return new Vector2((viewport.Width / 2f) / Zoom, (viewport.Height / 2f) / Zoom);
+        }
+
+        /// <summary>
+        /// Tile range currently on screen (with a one-tile margin), clamped to the world.
+        /// Exclusive upper bounds: iterate x in [startX, endX) and y in [startY, endY).
+        /// </summary>
+        public void GetVisibleTileBounds(Viewport viewport, int tileSize, int worldWidth, int worldHeight,
+            out int startX, out int startY, out int endX, out int endY)
+        {
+            float halfViewW = (viewport.Width / 2f) / Zoom;
+            float halfViewH = (viewport.Height / 2f) / Zoom;
+            startX = Math.Max(0, (int)Math.Floor((Position.X - halfViewW) / tileSize) - 1);
+            endX = Math.Min(worldWidth, (int)Math.Floor((Position.X + halfViewW) / tileSize) + 2);
+            startY = Math.Max(0, (int)Math.Floor((Position.Y - halfViewH) / tileSize) - 1);
+            endY = Math.Min(worldHeight, (int)Math.Floor((Position.Y + halfViewH) / tileSize) + 2);
+        }
     }
 }

@@ -66,6 +66,15 @@ namespace Project_XNA
             }
         }
 
+        /// <summary>
+        /// Wind strength at a world X position (px). Positive blows right. Currently the global wind;
+        /// a wind field with travelling gust fronts can replace this without touching callers.
+        /// </summary>
+        public float GetWindAt(float worldX)
+        {
+            return WindSpeed;
+        }
+
         public void Update(float dt)
         {
             GlobalTime += dt;

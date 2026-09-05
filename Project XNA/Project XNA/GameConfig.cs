@@ -1,6 +1,6 @@
 namespace Project_XNA
 {
-    public static class GameConfig
+    public static partial class GameConfig
     {
         public static class Display
         {
@@ -93,7 +93,7 @@ namespace Project_XNA
 
         public static class Particles
         {
-            public const int MaxParticles = 512;
+            public const int MaxParticles = 2048;
             public const float ParticleGravity = 10f;
             public const float WindMultiplier = 5f;
         }
