@@ -4,15 +4,19 @@ A **Terraria-inspired 2D sandbox game** built from scratch with C# and Microsoft
 
 ## Features
 
-- **Procedural World Generation** — Perlin noise-driven terrain with caves, ore veins, and varied surface features
+- **Procedural World Generation** — Noise-driven terrain with biome bands (meadow, forest, highland), caves, chambers, overhangs, ore veins, bushes, pebbles and reeds
 - **Mining & Block Destruction** — Break blocks with durability-based mining; different block types have different hardness
 - **Crafting System** — Recipe-based crafting with workbench requirements (torches, platforms, workbenches, dirt walls, and more)
 - **Dynamic Lighting** — 15-level per-tile lighting engine with torch light sources and sunlight propagation
 - **Day/Night Cycle** — Full 24-minute cycle affecting sky color, ambient light, and atmosphere
 - **Inventory Management** — 50-slot inventory with 10-slot hotbar, item stacking (up to 999), drag-and-drop UI
 - **Flora & Trees** — Procedural tree generation with sapling growth, acorn drops, grass, and flowers
-- **Atmosphere** — Animated sky with procedural clouds and wind system
-- **Particle Effects** — Visual particles for mining and environmental effects
+- **Living Sky** — Gradient sky, layered sun and moon (with phases), twinkling stars and shooting stars, multi-layer clouds with drifting shadows, god rays, a parallax treeline, and a wind field with travelling gusts
+- **Weather** — Overcast, rain with splashes and sheltering canopies, storms with lightning, rainbows after showers, dawn mist in the valleys
+- **Fauna** — Butterflies over flowers, fireflies at night, bird flocks that scatter when you approach or swing, rabbits that freeze and bolt, grasshoppers and worms flushed from the ground, bats in dark tunnels, distant migrating flocks
+- **Living Ecology** — Grass heals dug pits, meadows bloom and wilt, felled canopies decay leaf by leaf, acorns fall and sprout, vines grow from ledges, glowing fungus colonises caves, ceilings drip
+- **Game Feel** — A breathing, blinking, leaning character with landing squash, footstep dust, grass that parts around you, a mining swing toward the cursor, chips and bouncing debris, a smooth look-ahead camera with landing dips and shake, flickering torch light with warm halos
+- **Particle Effects** — Pooled particles with gravity/wind scaling and tile collision for debris, dust, leaves, pollen, sparks and smoke
 - **Save/Load System** — GZip-compressed binary saves preserving world state, player, inventory, and all entities
 - **Settings Menu** — In-game settings for camera zoom and particle effects
 - **Player Physics** — Gravity, acceleration, jumping, and tile-based collision detection
@@ -38,6 +42,8 @@ A **Terraria-inspired 2D sandbox game** built from scratch with C# and Microsoft
 - .NET Framework 4.0
 
 ### Building
+
+If the XNA Game Studio MSBuild targets are missing on your machine, see the "Without XNA Game Studio" fallback in [CLAUDE.md](CLAUDE.md): the game compiles with the stock C# compiler against the XNA 4.0 assemblies in the GAC and runs without the content folder.
 
 ```bash
 # Debug build
@@ -87,6 +93,12 @@ Project XNA/Project XNA/bin/x86/Debug/Project XNA.exe
 | 11 | Platform | Walk-through surface |
 | 12 | Workbench | Crafting station for advanced recipes |
 | 13 | Dirt Wall | Background wall block |
+| 14 | Grass | Dirt with a living grass top (spreads over exposed dirt, drops Dirt) |
+| 15 | Bush | Surface shrub with berries |
+| 16 | Pebble | Small rocks, drop Stone |
+| 17 | Reed | Cattails in hollows |
+| 18 | Vine | Hangs from canopies and ledges, grows over time |
+| 19 | Mushroom | Bioluminescent cave fungus (light source) |
 
 ## Project Structure
 
@@ -95,7 +107,7 @@ Project-XNA/
 ├── Project XNA.sln              # Visual Studio solution
 ├── generate_sprites.ps1         # Procedural tile sprite generator
 └── Project XNA/
-    ├── Project XNA/             # Game source code (25+ C# files)
+    ├── Project XNA/             # Game source code (~50 C# files)
     │   ├── MasterControl.cs     # Main game orchestrator
     │   ├── World.cs             # Tile grid and collision
     │   ├── WorldGenerator.cs    # Procedural terrain
@@ -105,6 +117,11 @@ Project-XNA/
     │   ├── CraftingSystem.cs    # Recipe-based crafting
     │   ├── LightingEngine.cs    # Dynamic per-tile lighting
     │   ├── SaveManager.cs       # Save/load system
+    │   ├── SkyRenderer.cs       # Sky, clouds, celestial bodies, treeline
+    │   ├── WeatherSystem.cs     # Weather cycle, rain, lightning
+    │   ├── CreatureSystem*.cs   # Ambient fauna
+    │   ├── EcologySystem.cs     # Living-world random ticks
+    │   ├── PlayerFeel.cs        # Game-feel events and effects
     │   └── ...                  # And more
     └── Project XNAContent/      # Content pipeline (tile PNGs)
         └── Tiles/               # 16x16 pixel-art sprites
