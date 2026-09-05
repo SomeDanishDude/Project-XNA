@@ -400,7 +400,7 @@ namespace Project_XNA
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
 
-            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Mining.InteractionRange);
+            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Interaction.InteractionRange);
             bool shouldClose = inventoryUI.UpdateInventory(keyboard, prevKeyboard, mouse, prevMouse, inventory, vpW, vpH, station);
             if (shouldClose)
                 currentState = GameState.Playing;
@@ -627,7 +627,7 @@ namespace Project_XNA
                             {
                                 int placedId = selected.ID;
 
-                                bool canPlace = true;
+                                bool canPlaceItem = true;
                                 if (placedId == BlockID.Acorn)
                                 {
                                     int below = world.GetTile(targetTileX, targetTileY + 1);
@@ -637,10 +637,10 @@ namespace Project_XNA
                                     {
                                         if (world.GetTile(targetTileX, checkY) != BlockID.Air) { hasSpace = false; break; }
                                     }
-                                    canPlace = onDirt && hasSpace;
+                                    canPlaceItem = onDirt && hasSpace;
                                 }
 
-                                if (canPlace)
+                                if (canPlaceItem)
                                 {
                                     inventory.ConsumeSelected();
                                     world.SetTile(targetTileX, targetTileY, placedId);
@@ -826,7 +826,7 @@ namespace Project_XNA
             MouseState mouse = Mouse.GetState();
 
             // DrawInventory handles its own dark overlay
-            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Mining.InteractionRange);
+            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Interaction.InteractionRange);
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
             inventoryUI.DrawInventory(spriteBatch, blankTexture, mouse, inventory, vpW, vpH, station);
             spriteBatch.End();

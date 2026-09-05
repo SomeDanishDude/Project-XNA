@@ -72,12 +72,12 @@ namespace Project_XNA
             });
             Register(BlockID.Wood, new BlockData {
                 Name = "Wood", Color = new Color(100, 65, 30), MaxHealth = 40,
-                IsSolid = false, IsOpaque = true, MaxStack = GameConfig.Items.DefaultMaxStack,
+                IsSolid = false, IsOpaque = false, MaxStack = GameConfig.Items.DefaultMaxStack,
                 DropsItem = true, DropItemID = BlockID.Wood, DropCount = 1
             });
             Register(BlockID.Leaves, new BlockData {
                 Name = "Leaves", Color = new Color(30, 130, 40), MaxHealth = 5,
-                IsSolid = false, IsOpaque = true, MaxStack = GameConfig.Items.DefaultMaxStack,
+                IsSolid = false, IsOpaque = false, MaxStack = GameConfig.Items.DefaultMaxStack,
                 DropsItem = false, DropItemID = 0, DropCount = 0
             });
             Register(BlockID.Acorn, new BlockData {
