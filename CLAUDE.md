@@ -90,6 +90,8 @@ Project-XNA/
 
 ### Build Commands
 
+Use the .NET 4.0 MSBuild (`C:/Windows/Microsoft.NET/Framework/v4.0.30319/MSBuild.exe`, the one Visual Studio 2010 uses). Newer MSBuilds (VS 2017+) stop with "Your installation of XNA Game Studio does not support this project" because the XNA 4.0 targets only accept the VS2010-era toolchain.
+
 ```bash
 # Debug build
 msbuild "Project XNA.sln" /p:Configuration=Debug /p:Platform=x86
