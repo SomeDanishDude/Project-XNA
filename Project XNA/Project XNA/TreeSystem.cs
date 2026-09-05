@@ -4,6 +4,10 @@ using Microsoft.Xna.Framework;
 
 namespace Project_XNA
 {
+    /// <summary>
+    /// Saplings, tree growth and felling. Chopping removes the trunk at once and hands the canopy to
+    /// EcologySystem (via LastChoppedLeaves), which lets it fall apart leaf by leaf.
+    /// </summary>
     public class TreeSystem
     {
         private World world;
@@ -11,9 +15,17 @@ namespace Project_XNA
         public Dictionary<Point, float> SaplingTimers = new Dictionary<Point, float>();
         public static readonly float SaplingGrowthTime = GameConfig.Trees.SaplingGrowthTime;
 
-        /// <summary>Tiles removed by the most recent ChopTree call (for visual effects).</summary>
+        /// <summary>Trunk tiles removed by the most recent ChopTree call (for visual effects).</summary>
         public List<Point> LastChoppedWood = new List<Point>();
+        /// <summary>
+        /// Canopy tiles of the most recent ChopTree call. They are still Leaves in the world: EcologySystem
+        /// drains this list and decays them over a few seconds (leaf particles, acorn drops).
+        /// </summary>
         public List<Point> LastChoppedLeaves = new List<Point>();
+
+        // Reused per frame so sapling bookkeeping never allocates.
+        private List<Point> saplingKeys = new List<Point>();
+        private List<Point> grownSaplings = new List<Point>();
 
         public TreeSystem(World world, LightingEngine lighting)
         {
@@ -21,34 +33,44 @@ namespace Project_XNA
             this.lighting = lighting;
         }
 
+        // --- SAPLINGS ---
+
         public void UpdateSaplings(float dt, List<ItemEntity> itemEntities)
         {
-            List<Point> grownSaplings = new List<Point>();
+            if (SaplingTimers.Count == 0) return;
 
-            foreach (var kvp in SaplingTimers)
+            saplingKeys.Clear();
+            grownSaplings.Clear();
+            foreach (Point key in SaplingTimers.Keys)
+                saplingKeys.Add(key);
+
+            for (int i = 0; i < saplingKeys.Count; i++)
             {
-                float newTime = kvp.Value + dt;
-                if (newTime >= SaplingGrowthTime)
-                {
-                    grownSaplings.Add(kvp.Key);
-                }
+                Point key = saplingKeys[i];
+                float t = SaplingTimers[key] + dt;
+                SaplingTimers[key] = t;
+                if (t >= SaplingGrowthTime) grownSaplings.Add(key);
             }
 
-            // Update timers (can't modify during foreach)
-            List<Point> keys = new List<Point>(SaplingTimers.Keys);
-            foreach (Point key in keys)
+            for (int i = 0; i < grownSaplings.Count; i++)
             {
-                SaplingTimers[key] = SaplingTimers[key] + dt;
-            }
-
-            // Grow completed saplings
-            foreach (Point p in grownSaplings)
-            {
+                Point p = grownSaplings[i];
                 SaplingTimers.Remove(p);
                 if (world.GetTile(p.X, p.Y) == BlockID.Acorn)
                     GrowTree(p.X, p.Y, itemEntities);
             }
         }
+
+        /// <summary>Growth progress (0..1) of the sapling at a tile; 1 when it has no timer (e.g. a freshly placed acorn).</summary>
+        public float GetSaplingGrowth01(int x, int y)
+        {
+            float t;
+            if (SaplingTimers.TryGetValue(new Point(x, y), out t))
+                return MathHelper.Clamp(t / SaplingGrowthTime, 0f, 1f);
+            return 1f;
+        }
+
+        // --- CHOPPING ---
 
         public void ChopTree(int startX, int startY, List<ItemEntity> itemEntities,
             Dictionary<Point, int> blockDamage, Dictionary<Point, float> blockDamageTimers)
@@ -130,7 +152,7 @@ namespace Project_XNA
                 }
             }
 
-            // Destroy wood, drop Wood items
+            // Destroy wood at once, drop Wood items
             foreach (Point w in woodBlocks)
             {
                 world.SetTile(w.X, w.Y, BlockID.Air);
@@ -141,22 +163,16 @@ namespace Project_XNA
                 blockDamageTimers.Remove(w);
             }
 
-            // Destroy leaves, 10% chance to drop Acorn
-            Random rng = new Random(startX * 1000 + startY);
+            // Leaves stay in the world. EcologySystem drains LastChoppedLeaves and lets the crown rain down
+            // over ~5 s with leaf particles and the acorn drop chance (GameConfig.Trees.AcornDropChance).
             foreach (Point l in leafBlocks)
             {
-                world.SetTile(l.X, l.Y, BlockID.Air);
-                world.PlayerPlacedBlocks.Remove(l);
                 blockDamage.Remove(l);
                 blockDamageTimers.Remove(l);
-
-                if (rng.Next(GameConfig.Trees.AcornDropChance) == 0)
-                {
-                    Vector2 dropPos = new Vector2(l.X * world.TileSize + world.TileSize / 2f, l.Y * world.TileSize + world.TileSize / 2f);
-                    itemEntities.Add(new ItemEntity(BlockID.Acorn, dropPos));
-                }
             }
         }
+
+        // --- GROWING ---
 
         public void GrowTree(int baseX, int baseY, List<ItemEntity> itemEntities)
         {
@@ -183,43 +199,22 @@ namespace Project_XNA
 
         private void PlaceCanopy(int baseX, int trunkTopY, int shapeType)
         {
-            if (shapeType == 0)
+            int canopyTop;
+            if (shapeType == 0) canopyTop = trunkTopY - 2;       // standard
+            else if (shapeType == 1) canopyTop = trunkTopY - 3;  // tall / narrow
+            else canopyTop = trunkTopY - 1;                      // wide / flat
+
+            for (int cy = canopyTop; cy <= trunkTopY; cy++)
             {
-                int canopyTop = trunkTopY - 2;
-                for (int cy = canopyTop; cy <= trunkTopY; cy++)
+                int rowWidth;
+                if (shapeType == 0) rowWidth = (cy == canopyTop) ? 1 : 2;
+                else if (shapeType == 1) rowWidth = (cy == canopyTop) ? 0 : 1;
+                else rowWidth = (cy == canopyTop) ? 2 : 3;
+
+                for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
                 {
-                    int rowWidth = (cy == canopyTop) ? 1 : 2;
-                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
-                    {
-                        if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
-                    }
-                }
-            }
-            else if (shapeType == 1)
-            {
-                int canopyTop = trunkTopY - 3;
-                for (int cy = canopyTop; cy <= trunkTopY; cy++)
-                {
-                    int rowWidth = (cy == canopyTop) ? 0 : 1;
-                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
-                    {
-                        if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
-                    }
-                }
-            }
-            else
-            {
-                int canopyTop = trunkTopY - 1;
-                for (int cy = canopyTop; cy <= trunkTopY; cy++)
-                {
-                    int rowWidth = (cy == canopyTop) ? 2 : 3;
-                    for (int cx = baseX - rowWidth; cx <= baseX + rowWidth; cx++)
-                    {
-                        if (cx == baseX && cy >= trunkTopY) continue;
-                        if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
-                    }
+                    if (cx == baseX && cy >= trunkTopY) continue;
+                    if (world.GetTile(cx, cy) == BlockID.Air) world.SetTile(cx, cy, BlockID.Leaves);
                 }
             }
         }

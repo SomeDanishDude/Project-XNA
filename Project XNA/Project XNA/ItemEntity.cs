@@ -11,6 +11,10 @@ namespace Project_XNA
         public float Lifetime;
         public bool Collected;
         public bool Despawned;
+        /// <summary>Visual rotation in radians: tumbles while airborne, snaps upright at rest. Transient (not saved).</summary>
+        public float Spin;
+        /// <summary>Stable per-item phase (0..2pi) from the spawn position, so bob/twinkle never jump when the list is compacted. Transient.</summary>
+        public float Phase;
 
         public ItemEntity(int itemID, Vector2 position)
         {
@@ -22,6 +26,7 @@ namespace Project_XNA
             Lifetime = 0f;
             Collected = false;
             Despawned = false;
+            Phase = PhaseFrom(position);
         }
 
         public ItemEntity(int itemID, Vector2 position, Vector2 velocity, float lifetime)
@@ -32,6 +37,12 @@ namespace Project_XNA
             Lifetime = lifetime;
             Collected = false;
             Despawned = false;
+            Phase = PhaseFrom(position);
+        }
+
+        private static float PhaseFrom(Vector2 position)
+        {
+            return (TileVariant.Hash((int)position.X, (int)position.Y) & 0xFF) / 255f * MathHelper.TwoPi;
         }
 
         public void Update(float deltaTime, Rectangle playerBounds, World world)
@@ -63,6 +74,20 @@ namespace Project_XNA
             if (BlockProperties.IsBlockSolid(world.GetTile(tileAtSideX, tileAtSideY)))
                 Velocity.X = -Velocity.X * 0.5f;
 
+            // --- SPIN (visual only) ---
+            if (Velocity.Y != 0f)
+            {
+                // Airborne: tumble in the direction of travel.
+                Spin += Velocity.X * GameConfig.Feel.ItemSpinRate + GameConfig.Feel.ItemSpinBias * Math.Sign(Velocity.X);
+            }
+            else
+            {
+                // Resting: settle onto the nearest upright quarter-turn.
+                float upright = (float)Math.Round(Spin / MathHelper.PiOver2) * MathHelper.PiOver2;
+                Spin = MathHelper.Lerp(Spin, upright, GameConfig.Feel.ItemSpinSettle);
+                if (Math.Abs(Spin - upright) < 0.01f) Spin = upright;
+            }
+
             // After pickup delay, start magnetizing towards the player
             if (Lifetime > GameConfig.Items.PickupDelay)
             {
@@ -75,7 +100,12 @@ namespace Project_XNA
                     if (dir.LengthSquared() > 0)
                     {
                         dir.Normalize();
-                        Position += dir * GameConfig.Items.MagnetizeSpeed;
+                        // Eased pull: a slow drift at the edge of the range that whips into the player up close.
+                        float closeness = 1f - dist / GameConfig.Items.MagnetizeRange;
+                        float speed = GameConfig.Items.MagnetizeSpeed *
+                            (GameConfig.Feel.ItemMagnetEaseMin + GameConfig.Feel.ItemMagnetEaseGain * closeness);
+                        if (speed > dist) speed = dist;
+                        Position += dir * speed;
                     }
                 }
 

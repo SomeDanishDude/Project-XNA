@@ -100,7 +100,7 @@ namespace Project_XNA
 
         public static class Camera
         {
-            public const float DefaultZoom = 1f;
+            public const float DefaultZoom = 2f;
             public const float MinZoom = 0.5f;
             public const float MaxZoom = 4f;
             public const float ZoomStep = 0.25f;

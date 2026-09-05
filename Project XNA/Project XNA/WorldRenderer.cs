@@ -5,10 +5,36 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace Project_XNA
 {
+    /// <summary>
+    /// Draws one frame of the world: sky layers (screen space), then tiles / flora / creatures / player /
+    /// effects (camera space), then an additive glow pass. The living-world systems are plugged in through
+    /// the public fields below (set once by MasterControl); every one of them is optional (null = skipped).
+    /// </summary>
     public class WorldRenderer
     {
         private World world;
         private Random rng;
+
+        // --- PLUGGED-IN SYSTEMS (all optional) ---
+        public SkyRenderer Sky;
+        public WeatherSystem Weather;
+        public GroundMist Mist;
+        public AmbientParticleSystem Ambient;
+        public CreatureSystem Creatures;
+        public PlayerFeel Feel;
+        public TorchGlow Torches;
+        public EcologySystem Ecology;
+        public TreeSystem Trees;
+        public WorldGenerator WorldGen;
+        public LightingEngine Lighting;
+
+        /// <summary>False while the game is paused / in menus so drawing never spawns particles.</summary>
+        public bool SpawnEffects = true;
+
+        // --- PER-FRAME REUSABLE BUFFERS ---
+        private float[] windCol = new float[256];
+        private float[] shadeCol = new float[256];
+        private List<Point> glowingMushrooms = new List<Point>(32);
 
         public WorldRenderer(World world)
         {
@@ -16,6 +42,9 @@ namespace Project_XNA
             rng = new Random(42);
         }
 
+        // =========================================================
+        //  MAIN DRAW
+        // =========================================================
         public void DrawWorld(
             SpriteBatch sb, Texture2D blankTexture, Texture2D[] tileTextures,
             Texture2D grassTopTexture, Texture2D circleTexture, Texture2D[] crackTextures,
@@ -27,398 +56,424 @@ namespace Project_XNA
         {
             int tileSize = world.TileSize;
             float timeOfDay = dayNight.TimeOfDay;
-            int currentSunlightLevel = dayNight.GetSunlightLevel();
+            int sunlight = Lighting != null ? Lighting.CurrentSunlightLevel : dayNight.GetSunlightLevel();
             float globalTime = atmo.GlobalTime;
-            float windSpeed = atmo.WindSpeed;
-
-            // --- DYNAMIC SKY COLOR ---
-            Color skyColor = dayNight.GetSkyColor();
-            gd.Clear(skyColor);
-
-            // --- DRAW SUN / MOON / STARS (screen space, behind world) ---
-            sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
             int vpW = gd.Viewport.Width;
             int vpH = gd.Viewport.Height;
-            int celestialSize = 48;
 
-            // Sun: visible 4:30 to 19:30
-            if (timeOfDay >= 4.5f && timeOfDay < 19.5f)
+            float weatherIntensity = Weather != null ? Weather.Intensity : 0f;
+            float cloudCover = Weather != null ? Weather.CloudCover : 0.3f;
+            float skyDim = Weather != null ? Weather.SkyDim : 1f;
+            float mistIntensity = Mist != null ? Mist.Intensity : 0f;
+
+            // --- HORIZON: screen Y of the average ground line around the camera (anchors the distance layers) ---
+            float horizonScreenY = ComputeHorizonScreenY(camera, vpW, vpH, tileSize);
+
+            // =========================================================
+            //  SCREEN SPACE: SKY
+            // =========================================================
+            if (Sky != null)
             {
-                float sunT = (timeOfDay - 4.5f) / 15f;
-                float sunAngle = MathHelper.Pi * sunT;
-                int sunX = (int)(vpW * 0.1f + vpW * 0.8f * sunT);
-                int sunY = (int)(vpH * 0.5f - (float)Math.Sin(sunAngle) * vpH * 0.4f);
-
-                // Sun glow (larger, semi-transparent)
-                sb.Draw(circleTexture,
-                    new Rectangle(sunX - celestialSize, sunY - celestialSize, celestialSize * 2, celestialSize * 2),
-                    new Color(255, 255, 100, 60));
-                // Sun body
-                sb.Draw(circleTexture,
-                    new Rectangle(sunX - celestialSize / 2, sunY - celestialSize / 2, celestialSize, celestialSize),
-                    new Color(255, 240, 100));
+                Sky.DrawBackdrop(sb, gd, blankTexture, circleTexture, vpW, vpH, camera.Position.X, horizonScreenY,
+                    dayNight, atmo, weatherIntensity, cloudCover, skyDim, mistIntensity, globalTime, sunlight);
+            }
+            else
+            {
+                gd.Clear(dayNight.GetSkyColor());
             }
 
-            // Moon: visible 19:30 to 4:30 (wraps midnight)
-            float moonTime = timeOfDay < 12f ? timeOfDay + 24f : timeOfDay;
-            if (moonTime >= 19.5f && moonTime < 28.5f)
-            {
-                float moonT = (moonTime - 19.5f) / 9f;
-                float moonAngle = MathHelper.Pi * moonT;
-                int moonX = (int)(vpW * 0.1f + vpW * 0.8f * moonT);
-                int moonY = (int)(vpH * 0.5f - (float)Math.Sin(moonAngle) * vpH * 0.35f);
-
-                sb.Draw(circleTexture,
-                    new Rectangle(moonX - celestialSize / 2, moonY - celestialSize / 2, celestialSize, celestialSize),
-                    new Color(220, 220, 240));
-            }
-
-            // Stars: visible when sunlight < 12 (night and transitions)
-            if (currentSunlightLevel < 12)
-            {
-                float starAlpha = 1f - (currentSunlightLevel - 4f) / 8f;
-                starAlpha = MathHelper.Clamp(starAlpha, 0f, 1f);
-                rng = new Random(42);
-                for (int s = 0; s < 80; s++)
-                {
-                    int sx = rng.Next(vpW);
-                    int sy = rng.Next((int)(vpH * 0.6f));
-                    int starSize = rng.Next(1, 3);
-                    sb.Draw(blankTexture, new Rectangle(sx, sy, starSize, starSize),
-                        new Color(255, 255, 255, (byte)(starAlpha * 255)));
-                }
-            }
-            sb.End();
-
-            // --- PARALLAX MOUNTAINS & CLOUDS (screen space, behind world) ---
+            // Weather sky effects (lightning, rainbow) and distant flocks sit between the clouds and the near treeline
             sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
-            float skyBrightness = currentSunlightLevel / 15f;
-
-            // Back mountain layer (0.2x parallax)
-            if (atmo.MountainHeights1 != null)
+            if (Weather != null)
             {
-                Color mtColor1 = new Color(
-                    (byte)(40 * skyBrightness), (byte)(50 * skyBrightness), (byte)(70 * skyBrightness));
-                float mtOffset1 = camera.Position.X * 0.2f;
-                for (int mx = 0; mx < vpW; mx += 4)
-                {
-                    int idx = (int)((mx + mtOffset1) / 8f) % atmo.MountainHeights1.Length;
-                    if (idx < 0) idx += atmo.MountainHeights1.Length;
-                    int mh = (int)atmo.MountainHeights1[idx];
-                    sb.Draw(blankTexture, new Rectangle(mx, vpH - mh, 4, mh), mtColor1);
-                }
+                Vector2 sunPos = Sky != null ? Sky.SunScreenPos : new Vector2(vpW * 0.5f, vpH * 0.3f);
+                float sunElev = Sky != null ? Sky.SunElevation : 0.5f;
+                bool sunVisible = Sky != null ? Sky.SunVisible : true;
+                Weather.DrawSky(sb, blankTexture, circleTexture, vpW, vpH, sunPos, sunElev, sunVisible);
             }
-
-            // Front mountain layer (0.4x parallax)
-            if (atmo.MountainHeights2 != null)
-            {
-                Color mtColor2 = new Color(
-                    (byte)(60 * skyBrightness), (byte)(80 * skyBrightness), (byte)(60 * skyBrightness));
-                float mtOffset2 = camera.Position.X * 0.4f;
-                for (int mx = 0; mx < vpW; mx += 4)
-                {
-                    int idx = (int)((mx + mtOffset2) / 8f) % atmo.MountainHeights2.Length;
-                    if (idx < 0) idx += atmo.MountainHeights2.Length;
-                    int mh = (int)atmo.MountainHeights2[idx];
-                    sb.Draw(blankTexture, new Rectangle(mx, vpH - mh, 4, mh), mtColor2);
-                }
-            }
-
-            // Clouds (0.5x parallax, fade at night)
-            float cloudAlpha = currentSunlightLevel >= 12 ? 1f :
-                currentSunlightLevel >= 4 ? 0.15f + (currentSunlightLevel - 4f) / 8f * 0.85f : 0.15f;
-            for (int ci = 0; ci < Atmosphere.MaxClouds; ci++)
-            {
-                float cx = atmo.Clouds[ci].X - camera.Position.X * 0.5f;
-                // Wrap to screen range
-                float screenW = vpW + atmo.Clouds[ci].Width * 2;
-                cx = ((cx % screenW) + screenW) % screenW - atmo.Clouds[ci].Width;
-                float cAlpha = atmo.Clouds[ci].Opacity * cloudAlpha;
-                Color cc = Color.White * cAlpha;
-                // Main body
-                sb.Draw(blankTexture,
-                    new Rectangle((int)cx, (int)atmo.Clouds[ci].Y, (int)atmo.Clouds[ci].Width, (int)atmo.Clouds[ci].Height), cc);
-                // Softer top (narrower, lighter)
-                sb.Draw(blankTexture,
-                    new Rectangle((int)(cx + atmo.Clouds[ci].Width * 0.15f), (int)(atmo.Clouds[ci].Y - atmo.Clouds[ci].Height * 0.3f),
-                    (int)(atmo.Clouds[ci].Width * 0.7f), (int)(atmo.Clouds[ci].Height * 0.5f)), cc * 0.6f);
-                // Softer bottom bump
-                sb.Draw(blankTexture,
-                    new Rectangle((int)(cx + atmo.Clouds[ci].Width * 0.25f), (int)(atmo.Clouds[ci].Y + atmo.Clouds[ci].Height * 0.8f),
-                    (int)(atmo.Clouds[ci].Width * 0.5f), (int)(atmo.Clouds[ci].Height * 0.4f)), cc * 0.5f);
-            }
+            if (Creatures != null)
+                Creatures.DrawSky(sb, blankTexture, vpW, vpH, sunlight / 15f, camera.Position.X, atmo.WindSpeed);
             sb.End();
 
-            // Apply camera transform to the spriteBatch
-            sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, camera.GetViewMatrix(gd.Viewport));
+            if (Sky != null)
+            {
+                Sky.DrawForeground(sb, blankTexture, circleTexture, vpW, vpH, camera.Position.X, horizonScreenY,
+                    dayNight, atmo, skyDim, mistIntensity, globalTime, sunlight);
+            }
 
-            // Optimization: Only draw tiles that are visibly on screen
-            float halfViewW = (gd.Viewport.Width / 2f) / camera.Zoom;
-            float halfViewH = (gd.Viewport.Height / 2f) / camera.Zoom;
-            int startX = Math.Max(0, (int)Math.Floor((camera.Position.X - halfViewW) / tileSize) - 1);
-            int endX = Math.Min(world.Width, (int)Math.Floor((camera.Position.X + halfViewW) / tileSize) + 2);
-            int startY = Math.Max(0, (int)Math.Floor((camera.Position.Y - halfViewH) / tileSize) - 1);
-            int endY = Math.Min(world.Height, (int)Math.Floor((camera.Position.Y + halfViewH) / tileSize) + 2);
+            // =========================================================
+            //  CAMERA SPACE: WORLD
+            // =========================================================
+            Matrix view = camera.GetViewMatrix(gd.Viewport);
+            sb.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend, SamplerState.PointClamp, null, null, null, view);
 
-            // --- PASS 1: BACKGROUND FLORA (drawn behind player, darkened tint) ---
+            int startX, startY, endX, endY;
+            camera.GetVisibleTileBounds(gd.Viewport, tileSize, world.Width, world.Height, out startX, out startY, out endX, out endY);
+            int cols = Math.Max(1, endX - startX);
+            if (windCol.Length < cols) { windCol = new float[cols + 64]; shadeCol = new float[cols + 64]; }
+
+            // Per-column wind (gust fronts) and cloud shadow, computed once per frame
+            for (int i = 0; i < cols; i++)
+                windCol[i] = atmo.GetWindAt((startX + i) * tileSize + tileSize / 2);
+            if (Sky != null)
+                Sky.FillCloudShade(shadeCol, startX, endX, tileSize, camera, vpW, vpH, atmo, sunlight);
+            else
+                Array.Clear(shadeCol, 0, cols);
+
+            if (Torches != null)
+                Torches.Prepare(world, startX, startY, endX, endY, globalTime);
+
+            glowingMushrooms.Clear();
+
+            // --- PASS 0: BACKWALL (earth behind tunnels and caves) ---
+            bool bevels = camera.Zoom >= 0.75f;
             for (int x = startX; x < endX; x++)
             {
+                int surface = world.GetSurfaceHeight(x);
+                for (int y = Math.Max(startY, surface + 1); y < endY; y++)
+                {
+                    if (!BlockProperties.IsBlockOpaque(world.Tiles[x, y]))
+                        FloraRenderer.DrawBackwall(sb, blankTexture, world, x, y, tileSize, bevels);
+                }
+            }
+
+            // --- PASS 1: BACKGROUND FLORA (trunks, leaves, decor) ---
+            for (int x = startX; x < endX; x++)
+            {
+                int col = x - startX;
+                float wind = windCol[col];
+                float shade = shadeCol[col];
+                int surface = world.GetSurfaceHeight(x);
+
                 for (int y = startY; y < endY; y++)
                 {
-                    int blockId = world.GetTile(x, y);
-                    if (blockId != BlockID.Wood && blockId != BlockID.Leaves && blockId != BlockID.Acorn && blockId != BlockID.TallGrass && blockId != BlockID.Flower) continue;
+                    int blockId = world.Tiles[x, y];
+                    if (blockId == BlockID.Air) continue;
+                    bool isDecor = BlockProperties.IsDecor(blockId);
+                    if (blockId != BlockID.Wood && blockId != BlockID.Leaves && !isDecor) continue;
 
-                    byte light = world.GetLight(x, y);
-                    float brightness = (light / 15f) * 0.7f; // 0.7 tint = background look
+                    byte light = world.Light[x, y];
+                    float brightness = light / 15f;
+                    if (!isDecor) brightness *= 0.78f;                       // trunks/leaves sit behind the player
+                    if (y >= surface - 8 && y <= surface + 3) brightness *= 1f - 0.28f * shade;   // cloud shadow on the surface band
+                    if (Torches != null) brightness *= 1f + Torches.GetFlicker(x, y);
+                    if (brightness > 1f) brightness = 1f;
 
-                    if (blockId == BlockID.Wood) // Wood trunk
+                    if (blockId == BlockID.Wood)
                     {
+                        float b = brightness * TileVariant.Shade(x, y);
                         Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
                         Texture2D woodTex = (tileTextures != null && blockId < tileTextures.Length) ? tileTextures[blockId] : null;
                         if (woodTex != null)
-                            sb.Draw(woodTex, tileRect, new Color(brightness, brightness, brightness));
+                            sb.Draw(woodTex, tileRect, new Color(b, b, b));
                         else
-                        {
-                            Color woodColor = BlockProperties.GetBlockColor(BlockID.Wood);
-                            sb.Draw(blankTexture, tileRect, new Color(
-                                (byte)(woodColor.R * brightness), (byte)(woodColor.G * brightness), (byte)(woodColor.B * brightness)));
-                        }
+                            sb.Draw(blankTexture, tileRect, TileVariant.Lit(BlockProperties.GetBlockColor(BlockID.Wood), b));
+                        FloraRenderer.DrawTrunkDetails(sb, blankTexture, world, x, y, tileSize, b);
                     }
-                    else if (blockId == BlockID.Leaves) // Leaves (animated sway)
+                    else if (blockId == BlockID.Leaves)
                     {
                         float leafPhase = (x * 31 + y * 17) * 0.1f;
-                        int leafSway = (int)((float)Math.Sin(globalTime * 1.5f + leafPhase) * windSpeed * 1.0f);
+                        int leafSway = (int)MathHelper.Clamp((float)Math.Sin(globalTime * 1.5f + leafPhase) * wind * 0.8f + wind * 1.2f, -3f, 3f);
                         Rectangle tileRect = new Rectangle(x * tileSize + leafSway, y * tileSize, tileSize, tileSize);
+                        Color tint = TileVariant.LeafTint(x, y);
                         Texture2D leavesTex = (tileTextures != null && blockId < tileTextures.Length) ? tileTextures[blockId] : null;
                         if (leavesTex != null)
-                            sb.Draw(leavesTex, tileRect, new Color(brightness, brightness, brightness));
+                        {
+                            // leaves.png is already green: scale it toward the canopy tint instead of multiplying twice
+                            float rt = 0.55f + 0.45f * tint.R / 255f;
+                            float gt = 0.75f + 0.25f * tint.G / 255f;
+                            float bt = 0.55f + 0.45f * tint.B / 255f;
+                            sb.Draw(leavesTex, tileRect, new Color(rt * brightness, gt * brightness, bt * brightness));
+                        }
                         else
+                            sb.Draw(blankTexture, tileRect, TileVariant.Lit(tint, brightness));
+                    }
+                    else // decor: tall grass, flowers, saplings, bushes, pebbles, reeds, vines, mushrooms
+                    {
+                        float bend = Feel != null ? Feel.GetGrassBend(x, y) : 0f;
+                        float growth = 1f;
+                        if (blockId == BlockID.Acorn && Trees != null)
                         {
-                            Color leafColor = BlockProperties.GetBlockColor(BlockID.Leaves);
-                            sb.Draw(blankTexture, tileRect, new Color(
-                                (byte)(leafColor.R * brightness), (byte)(leafColor.G * brightness), (byte)(leafColor.B * brightness)));
+                            float t;
+                            if (Trees.SaplingTimers.TryGetValue(new Point(x, y), out t))
+                                growth = MathHelper.Clamp(t / TreeSystem.SaplingGrowthTime, 0f, 1f);
                         }
-                    }
-                    else if (blockId == BlockID.Acorn) // Sapling
-                    {
-                        Color sapColor = new Color((byte)(50 * brightness), (byte)(160 * brightness), (byte)(50 * brightness));
-                        sb.Draw(blankTexture, new Rectangle(x * tileSize + 6, y * tileSize + 5, 4, 11), sapColor);
-                    }
-                    else if (blockId == BlockID.TallGrass) // Tall Grass (animated sway)
-                    {
-                        int grassHash = x * 73856093 ^ y * 19349663;
-                        float grassPhase = (grassHash & 0xFF) / 255f * MathHelper.TwoPi;
-                        float sway = (float)Math.Sin(globalTime * 2.5f + grassPhase) * windSpeed * 2f;
-
-                        // 5 blades with varied positions, heights, colors
-                        int[] bladeX = { 1, 4, 7, 10, 13 };
-                        for (int bi = 0; bi < 5; bi++)
-                        {
-                            int bHash = grassHash + bi * 7919;
-                            int bHeight = 6 + (bHash & 7);
-                            int bx = x * tileSize + bladeX[bi] + ((bHash >> 3) & 1);
-                            int by = y * tileSize + (tileSize - bHeight);
-
-                            // Per-blade color variation
-                            byte gR = (byte)(60 + ((bHash >> 5) & 0x1F));
-                            byte gG = (byte)(140 + ((bHash >> 8) & 0x3F));
-                            byte gB = (byte)(40 + ((bHash >> 11) & 0x1F));
-                            Color bladeColor = new Color((byte)(gR * brightness), (byte)(gG * brightness), (byte)(gB * brightness));
-
-                            // Bottom half: anchored (no sway)
-                            int baseH = bHeight / 2;
-                            sb.Draw(blankTexture, new Rectangle(bx, by + (bHeight - baseH), 2, baseH), bladeColor);
-
-                            // Top half: tip sways with wind
-                            float tipSway = sway * (0.7f + bi * 0.15f);
-                            int tipH = bHeight - baseH;
-                            sb.Draw(blankTexture, new Rectangle(bx + (int)tipSway, by, 2, tipH), bladeColor);
-                        }
-                    }
-                    else if (blockId == BlockID.Flower) // Flower
-                    {
-                        Color stemColor = new Color((byte)(60 * brightness), (byte)(140 * brightness), (byte)(40 * brightness));
-                        sb.Draw(blankTexture, new Rectangle(x * tileSize + 7, y * tileSize + 6, 2, 10), stemColor);
-                        int colorVar = Math.Abs((x * 31 + y * 17) % 4);
-                        Color head;
-                        switch (colorVar)
-                        {
-                            case 0: head = Color.Red; break;
-                            case 1: head = Color.Yellow; break;
-                            case 2: head = new Color(200, 100, 255); break;
-                            default: head = Color.White; break;
-                        }
-                        head = new Color((byte)(head.R * brightness), (byte)(head.G * brightness), (byte)(head.B * brightness));
-                        sb.Draw(blankTexture, new Rectangle(x * tileSize + 5, y * tileSize + 3, 6, 4), head);
+                        Color baseGreen = FloraRenderer.GrassGreen(WorldGen, x);
+                        FloraRenderer.DrawDecor(sb, blankTexture, blockId, x, y, tileSize, brightness, wind, bend, globalTime, world, growth, baseGreen);
+                        if (blockId == BlockID.Mushroom && glowingMushrooms.Count < 32)
+                            glowingMushrooms.Add(new Point(x, y));
                     }
 
-                    // Damage cracks on flora blocks
-                    Point fp = new Point(x, y);
-                    int fdamage;
-                    if (mining.BlockDamage.TryGetValue(fp, out fdamage))
-                    {
-                        int maxHp = BlockProperties.GetMaxHealth(blockId);
-                        float damagePercent = (float)fdamage / maxHp;
-                        int crackIndex = -1;
-                        if (damagePercent >= 0.75f) crackIndex = 2;
-                        else if (damagePercent >= 0.50f) crackIndex = 1;
-                        else if (damagePercent >= 0.25f) crackIndex = 0;
-                        if (crackIndex >= 0)
-                            sb.Draw(crackTextures[crackIndex], new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize), Color.White);
-                    }
+                    DrawCracks(sb, crackTextures, mining, x, y, blockId, tileSize);
                 }
             }
 
-            // --- PASS 2: FOREGROUND BLOCKS (terrain, ores, torches) ---
+            // --- PASS 2: SOLID TILES, TORCHES, DARKNESS ---
+            Point hitTile = Feel != null && Feel.HitTimer > 0f ? Feel.HitTile : new Point(-1, -1);
+            Point placeTile = Feel != null && Feel.PlaceTimer > 0f ? Feel.PlaceTile : new Point(-1, -1);
+
             for (int x = startX; x < endX; x++)
             {
+                int col = x - startX;
+                float shade = shadeCol[col];
+                float wind = windCol[col];
+                int surface = world.GetSurfaceHeight(x);
+
                 for (int y = startY; y < endY; y++)
                 {
-                    int blockId = world.GetTile(x, y);
-                    byte light = world.GetLight(x, y);
+                    int blockId = world.Tiles[x, y];
+                    byte light = world.Light[x, y];
                     float brightness = light / 15f;
-                    Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
-
-                    if (blockId == BlockID.Torch) // Torch (animated flicker)
+                    float warmth = 0f;
+                    if (Torches != null)
                     {
-                        int flickHash = (int)(globalTime * 10f) ^ (x * 7 + y * 13);
-                        int jitterX = (flickHash & 1) == 0 ? 0 : ((flickHash & 2) == 0 ? -1 : 1);
-                        int jitterY = (flickHash >> 2 & 1) == 0 ? 0 : -1;
-                        byte flickR = (byte)Math.Min(255, 230 + (flickHash & 0x1F));
-                        byte flickG = (byte)Math.Min(255, 160 + ((flickHash >> 3) & 0x3F));
-
-                        Texture2D torchTex = (tileTextures != null && blockId < tileTextures.Length) ? tileTextures[blockId] : null;
-                        if (torchTex != null)
-                            sb.Draw(torchTex, new Rectangle(tileRect.X + jitterX, tileRect.Y + jitterY, tileSize, tileSize), Color.White);
-                        else
-                        {
-                            // Torch body
-                            sb.Draw(blankTexture,
-                                new Rectangle(x * tileSize + 6 + jitterX, y * tileSize + 3 + jitterY, 4, 10),
-                                new Color(flickR, flickG, 30));
-                            // Flame tip (brighter, larger jitter)
-                            sb.Draw(blankTexture,
-                                new Rectangle(x * tileSize + 5 + jitterX, y * tileSize + 1 + jitterY, 6, 4),
-                                new Color(255, flickG, 0, 180));
-                        }
-
-                        // Spark emission
-                        int sparkTick = (int)(globalTime * 8f);
-                        if (((sparkTick + x * 73 + y * 137) % 12) == 0)
-                        {
-                            particles.Spawn(
-                                new Vector2(x * tileSize + 7 + jitterX, y * tileSize + 1),
-                                new Vector2((float)(rng.NextDouble() - 0.5) * 12f, -15f - (float)rng.NextDouble() * 10f),
-                                0.5f + (float)rng.NextDouble() * 0.5f,
-                                new Color(255, 180 + rng.Next(75), 30 + rng.Next(40)),
-                                1f + (float)rng.NextDouble()
-                            );
-                        }
+                        brightness *= 1f + Torches.GetFlicker(x, y);
+                        warmth = Torches.GetWarmth(x, y);
                     }
-                    else if (blockId != BlockID.Air && blockId != BlockID.Wood && blockId != BlockID.Leaves && blockId != BlockID.Acorn && blockId != BlockID.TallGrass && blockId != BlockID.Flower) // Solid terrain block
+                    if (y >= surface - 8 && y <= surface + 3) brightness *= 1f - 0.28f * shade;
+                    if (brightness > 1f) brightness = 1f;
+                    if (brightness < 0f) brightness = 0f;
+
+                    Rectangle tileRect = new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize);
+                    bool isDecor = BlockProperties.IsDecor(blockId);
+
+                    if (blockId == BlockID.Torch)
                     {
-                        // Check for grass-topped dirt
-                        bool isGrassTop = false;
-                        if (blockId == BlockID.Dirt)
+                        DrawTorch(sb, blankTexture, tileTextures, particles, x, y, tileSize, globalTime, wind);
+                    }
+                    else if (blockId != BlockID.Air && blockId != BlockID.Wood && blockId != BlockID.Leaves && !isDecor)
+                    {
+                        // Hit punch: the struck block jolts 1 px away from the player
+                        if (x == hitTile.X && y == hitTile.Y)
+                            tileRect = new Rectangle(tileRect.X + Feel.HitDir.X, tileRect.Y + Feel.HitDir.Y, tileSize, tileSize);
+                        // Place pop-in: a freshly placed block scales up from 50%
+                        if (x == placeTile.X && y == placeTile.Y)
                         {
-                            int aboveTile = world.GetTile(x, y - 1);
-                            isGrassTop = (y == 0) || (!BlockProperties.IsBlockSolid(aboveTile) && aboveTile != BlockID.Wood && aboveTile != BlockID.Leaves);
+                            int inset = (int)(4f * Feel.PlaceTimer / GameConfig.Feel.PlacePopTime);
+                            tileRect = new Rectangle(tileRect.X + inset, tileRect.Y + inset, tileSize - 2 * inset, tileSize - 2 * inset);
                         }
 
-                        // Try sprite texture first
+                        float b = brightness * TileVariant.Shade(x, y);
+                        Color lit = new Color(b, b * (1f - 0.12f * warmth), b * (1f - 0.35f * warmth));
+                        bool isGrassTop = blockId == BlockID.Grass;
+
                         Texture2D spriteTex = null;
-                        if (isGrassTop && grassTopTexture != null)
-                            spriteTex = grassTopTexture;
-                        else if (tileTextures != null && blockId < tileTextures.Length)
-                            spriteTex = tileTextures[blockId];
+                        if (isGrassTop && grassTopTexture != null) spriteTex = grassTopTexture;
+                        else if (isGrassTop && tileTextures != null) spriteTex = tileTextures[BlockID.Dirt];
+                        else if (tileTextures != null && blockId < tileTextures.Length) spriteTex = tileTextures[blockId];
 
                         if (spriteTex != null)
                         {
-                            // Draw sprite with lighting tint
-                            Color litColor = new Color(brightness, brightness, brightness);
-                            sb.Draw(spriteTex, tileRect, litColor);
+                            sb.Draw(spriteTex, tileRect, lit);
                         }
                         else
                         {
-                            // Procedural fallback
-                            Color blockColor = BlockProperties.GetBlockColor(blockId);
-                            Color litColor = new Color(
-                                (byte)(blockColor.R * brightness),
-                                (byte)(blockColor.G * brightness),
-                                (byte)(blockColor.B * brightness));
-                            sb.Draw(blankTexture, tileRect, litColor);
-
-                            // Grass overlay on dirt (procedural fallback)
-                            if (isGrassTop)
-                            {
-                                Color grassColor = new Color(
-                                    (byte)(Color.LimeGreen.R * brightness),
-                                    (byte)(Color.LimeGreen.G * brightness),
-                                    (byte)(Color.LimeGreen.B * brightness));
-                                Rectangle grassRect = new Rectangle(x * tileSize, y * tileSize, tileSize, 3);
-                                sb.Draw(blankTexture, grassRect, grassColor);
-                            }
+                            Color blockColor = isGrassTop ? BlockProperties.GetBlockColor(BlockID.Dirt) : BlockProperties.GetBlockColor(blockId);
+                            sb.Draw(blankTexture, tileRect, new Color(
+                                (byte)(blockColor.R * lit.R / 255f), (byte)(blockColor.G * lit.G / 255f), (byte)(blockColor.B * lit.B / 255f)));
                         }
 
-                        // Draw Damage Cracks (always on top of either sprite or procedural)
-                        Point p = new Point(x, y);
-                        int damage;
-                        if (mining.BlockDamage.TryGetValue(p, out damage))
-                        {
-                            int maxHp = BlockProperties.GetMaxHealth(blockId);
-                            float damagePercent = (float)damage / maxHp;
-                            int crackIndex = -1;
-                            if (damagePercent >= 0.75f) crackIndex = 2;
-                            else if (damagePercent >= 0.50f) crackIndex = 1;
-                            else if (damagePercent >= 0.25f) crackIndex = 0;
-                            if (crackIndex >= 0)
-                                sb.Draw(crackTextures[crackIndex], tileRect, Color.White);
-                        }
+                        // Grass strip + tufts on grass-topped ground (also covers the missing sprite case)
+                        if (isGrassTop && (spriteTex == null || spriteTex != grassTopTexture))
+                            FloraRenderer.DrawGrassTop(sb, blankTexture, x, y, tileSize, b, FloraRenderer.GrassGreen(WorldGen, x));
+                        else if (isGrassTop)
+                            FloraRenderer.DrawGrassTop(sb, blankTexture, x, y, tileSize, b, FloraRenderer.GrassGreen(WorldGen, x));
+
+                        DrawTileSpecks(sb, blankTexture, blockId, x, y, tileSize, b);
+
+                        // Moss on damp dark faces underground
+                        if ((blockId == BlockID.Stone || blockId == BlockID.Dirt) && y > surface && light <= 9)
+                            FloraRenderer.DrawMoss(sb, blankTexture, world, x, y, tileSize, b);
+
+                        // Hit flash
+                        if (x == hitTile.X && y == hitTile.Y)
+                            sb.Draw(blankTexture, tileRect, Color.White * (0.45f * Feel.HitTimer / GameConfig.Feel.HitFlashTime));
+
+                        DrawCracks(sb, crackTextures, mining, x, y, blockId, tileSize);
                     }
 
-                    // Darkness overlay on ALL tiles (including air) so caves are dark
+                    // --- DARKNESS OVERLAY ---
+                    // Open-sky air and the flora standing in it are lit by the sky layers themselves: no black film
+                    // (that film was what turned dusk into mud). Underground air darkens the backwall fully; solids
+                    // get a softer film so night terrain reads as a dark silhouette instead of pure black.
                     if (light < 15)
                     {
-                        float darkness = 1f - brightness;
-                        sb.Draw(blankTexture, tileRect, new Color(0, 0, 0, darkness));
+                        bool openSky = !BlockProperties.IsBlockOpaque(blockId) && light >= sunlight && y <= surface;
+                        if (!openSky)
+                        {
+                            float darkness = 1f - brightness;
+                            if (BlockProperties.IsBlockOpaque(blockId)) darkness *= 0.6f;
+                            sb.Draw(blankTexture, new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize), Color.Black * darkness);
+                        }
                     }
                 }
             }
 
-            // Draw the player
-            playerRenderer.Draw(sb, blankTexture, player);
+            // --- ENTITIES ---
+            playerRenderer.DrawShadow(sb, circleTexture, player, world, timeOfDay);
+            if (Creatures != null) Creatures.DrawWorld(sb, blankTexture);
+            playerRenderer.Draw(sb, blankTexture, player, Feel, atmo.WindSpeed, globalTime);
 #if DEBUG
             if (debugShowHitbox)
                 sb.Draw(blankTexture, player.Bounds, Color.Red * 0.4f);
 #endif
+            ItemEntityRenderer.Draw(sb, blankTexture, circleTexture, itemEntities, world, globalTime,
+                camera.Position, camera.GetHalfViewSize(gd.Viewport));
 
-            // Draw item entities
-            for (int i = 0; i < itemEntities.Count; i++)
-            {
-                ItemEntity ie = itemEntities[i];
-                Color itemColor = BlockProperties.GetBlockColor(ie.ItemID);
-                Rectangle itemRect = new Rectangle((int)ie.Position.X - 4, (int)ie.Position.Y - 4, 8, 8);
-                sb.Draw(blankTexture, itemRect, itemColor);
-            }
-
-            // Draw particles (world space)
-#if DEBUG
+            // --- EFFECTS ---
             if (debugParticlesVisible)
-#endif
             {
-                particles.Draw(sb, blankTexture);
+                if (Ambient != null) Ambient.Draw(sb, blankTexture, world);
             }
+            if (Mist != null) Mist.Draw(sb, blankTexture, world, startX, endX, atmo, globalTime, dayNight.GetHorizonColor());
+            if (debugParticlesVisible)
+                particles.Draw(sb, blankTexture);
+            if (Ecology != null) Ecology.DrawEffects(sb, blankTexture);
+            if (Weather != null) Weather.DrawWorld(sb, blankTexture, world);
 
-            // Draw mouse selection highlight
-            Rectangle highlightRect = new Rectangle(targetTileX * tileSize, targetTileY * tileSize, tileSize, tileSize);
-            Color highlightColor = targetInRange ? Color.White * 0.4f : Color.Red * 0.4f;
-            if (smartCursorEnabled && targetInRange)
-                highlightColor = Color.Yellow * 0.4f;
-            sb.Draw(blankTexture, highlightRect, highlightColor);
+            // --- CURSOR --- (no red square floating in empty sky: out-of-range is only shown on actual blocks)
+            if (targetInRange || world.GetTile(targetTileX, targetTileY) != BlockID.Air)
+            {
+                Rectangle highlightRect = new Rectangle(targetTileX * tileSize, targetTileY * tileSize, tileSize, tileSize);
+                Color highlightColor = targetInRange ? Color.White * 0.4f : Color.Red * 0.4f;
+                if (smartCursorEnabled && targetInRange)
+                    highlightColor = Color.Yellow * 0.4f;
+                sb.Draw(blankTexture, highlightRect, highlightColor);
+            }
 
             sb.End();
+
+            // =========================================================
+            //  CAMERA SPACE: ADDITIVE GLOW (torch halos, fireflies, fungus)
+            // =========================================================
+            bool needGlow = (Torches != null && Torches.VisibleTorchCount > 0)
+                         || (Creatures != null && Creatures.HasGlow)
+                         || glowingMushrooms.Count > 0;
+            if (needGlow)
+            {
+                sb.Begin(SpriteSortMode.Deferred, BlendState.Additive, SamplerState.PointClamp, null, null, null, view);
+                if (Torches != null) Torches.DrawHalos(sb, circleTexture, globalTime);
+                if (Creatures != null) Creatures.DrawGlow(sb, circleTexture);
+                for (int i = 0; i < glowingMushrooms.Count; i++)
+                    FloraRenderer.DrawMushroomGlow(sb, blankTexture, circleTexture, glowingMushrooms[i].X, glowingMushrooms[i].Y, tileSize);
+                sb.End();
+            }
         }
 
+        // =========================================================
+        //  HELPERS
+        // =========================================================
+
+        /// <summary>Average ground line across the view, projected to screen space and clamped so distance layers stay visible.</summary>
+        private float ComputeHorizonScreenY(Camera2D camera, int vpW, int vpH, int tileSize)
+        {
+            float halfW = (vpW / 2f) / camera.Zoom;
+            float sum = 0f;
+            int samples = 9;
+            for (int i = 0; i < samples; i++)
+            {
+                float wx = camera.Position.X - halfW + (2f * halfW) * i / (samples - 1);
+                int tx = (int)(wx / tileSize);
+                sum += world.GetSurfaceHeight(tx) * tileSize;
+            }
+            float horizonWorldY = sum / samples;
+            float screenY = (horizonWorldY - camera.Position.Y) * camera.Zoom + vpH * 0.5f;
+            return MathHelper.Clamp(screenY, vpH * 0.35f, vpH * 0.95f);
+        }
+
+        private void DrawTorch(SpriteBatch sb, Texture2D blankTexture, Texture2D[] tileTextures, ParticleSystem particles,
+            int x, int y, int tileSize, float globalTime, float wind)
+        {
+            int flickHash = (int)(globalTime * 10f) ^ (x * 7 + y * 13);
+            int jitterX = (flickHash & 1) == 0 ? 0 : ((flickHash & 2) == 0 ? -1 : 1);
+            int jitterY = (flickHash >> 2 & 1) == 0 ? 0 : -1;
+            int lean = (int)MathHelper.Clamp(wind * 1.5f, -2f, 2f);
+            byte flickR = (byte)Math.Min(255, 230 + (flickHash & 0x1F));
+            byte flickG = (byte)Math.Min(255, 160 + ((flickHash >> 3) & 0x3F));
+
+            Texture2D torchTex = (tileTextures != null && BlockID.Torch < tileTextures.Length) ? tileTextures[BlockID.Torch] : null;
+            if (torchTex != null)
+            {
+                sb.Draw(torchTex, new Rectangle(x * tileSize + jitterX, y * tileSize + jitterY, tileSize, tileSize), Color.White);
+            }
+            else
+            {
+                // Stick
+                sb.Draw(blankTexture, new Rectangle(x * tileSize + 7, y * tileSize + 6, 2, 8), new Color(110, 75, 40));
+                // Flame body and tip lean with the wind
+                sb.Draw(blankTexture, new Rectangle(x * tileSize + 6 + jitterX + lean / 2, y * tileSize + 3 + jitterY, 4, 4), new Color(flickR, flickG, 30));
+                sb.Draw(blankTexture, new Rectangle(x * tileSize + 5 + jitterX + lean, y * tileSize + 1 + jitterY, 6, 3), new Color(255, flickG, 0) * 0.85f);
+                sb.Draw(blankTexture, new Rectangle(x * tileSize + 7 + jitterX + lean, y * tileSize + 2 + jitterY, 2, 2), new Color(255, 255, 200));
+            }
+
+            // Spark emission (only while the game is running)
+            if (SpawnEffects)
+            {
+                int sparkTick = (int)(globalTime * 8f);
+                if (((sparkTick + x * 73 + y * 137) % 12) == 0)
+                {
+                    particles.Spawn(
+                        new Vector2(x * tileSize + 7 + jitterX, y * tileSize + 1),
+                        new Vector2((float)(rng.NextDouble() - 0.5) * 12f, -15f - (float)rng.NextDouble() * 10f),
+                        0.5f + (float)rng.NextDouble() * 0.5f,
+                        new Color(255, 180 + rng.Next(75), 30 + rng.Next(40)),
+                        1f + (float)rng.NextDouble());
+                }
+                // Faint smoke wisp
+                if (((sparkTick + x * 31 + y * 57) % 40) == 0)
+                {
+                    particles.Spawn(
+                        new Vector2(x * tileSize + 7 + jitterX, y * tileSize),
+                        new Vector2((float)(rng.NextDouble() - 0.5) * 6f, -12f),
+                        1.2f + (float)rng.NextDouble() * 0.8f,
+                        new Color(90, 90, 90) * 0.35f,
+                        2f, 0f, 1f, false);
+                }
+            }
+        }
+
+        /// <summary>Hash-placed specks and clods so identical tiles stop reading as wallpaper.</summary>
+        private void DrawTileSpecks(SpriteBatch sb, Texture2D blankTexture, int blockId, int x, int y, int tileSize, float b)
+        {
+            int h = TileVariant.Hash(x, y);
+            int x0 = x * tileSize, y0 = y * tileSize;
+            if (blockId == BlockID.Stone)
+            {
+                if (h % 6 == 0) sb.Draw(blankTexture, new Rectangle(x0 + (h >> 8) % 13, y0 + (h >> 12) % 13, 2, 2), TileVariant.Lit(new Color(70, 70, 75), b));
+                if (h % 11 == 0) sb.Draw(blankTexture, new Rectangle(x0 + (h >> 5) % 12, y0 + (h >> 9) % 14, 3, 1), TileVariant.Lit(new Color(150, 150, 155), b));
+            }
+            else if (blockId == BlockID.Dirt || blockId == BlockID.Grass)
+            {
+                if (h % 5 == 0) sb.Draw(blankTexture, new Rectangle(x0 + (h >> 8) % 13, y0 + 4 + (h >> 12) % 10, 2, 2), TileVariant.Lit(new Color(110, 70, 32), b));
+            }
+            else if (blockId == BlockID.Copper)
+            {
+                if (h % 3 == 0) sb.Draw(blankTexture, new Rectangle(x0 + (h >> 8) % 13, y0 + (h >> 12) % 13, 2, 2), TileVariant.Lit(Color.DarkOrange, b));
+            }
+            else if (blockId == BlockID.Iron)
+            {
+                if (h % 3 == 0) sb.Draw(blankTexture, new Rectangle(x0 + (h >> 8) % 13, y0 + (h >> 12) % 13, 2, 2), TileVariant.Lit(new Color(220, 220, 230), b));
+            }
+        }
+
+        private void DrawCracks(SpriteBatch sb, Texture2D[] crackTextures, MiningSystem mining, int x, int y, int blockId, int tileSize)
+        {
+            int damage;
+            if (!mining.BlockDamage.TryGetValue(new Point(x, y), out damage)) return;
+            int maxHp = BlockProperties.GetMaxHealth(blockId);
+            if (maxHp <= 0) return;
+            float damagePercent = (float)damage / maxHp;
+            int crackIndex = -1;
+            if (damagePercent >= 0.75f) crackIndex = 2;
+            else if (damagePercent >= 0.50f) crackIndex = 1;
+            else if (damagePercent >= 0.25f) crackIndex = 0;
+            if (crackIndex >= 0)
+                sb.Draw(crackTextures[crackIndex], new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize), Color.White);
+        }
+
+        // =========================================================
+        //  DEBUG OVERLAY
+        // =========================================================
         public void DrawDebugOverlay(
             SpriteBatch sb, Texture2D blankTexture, GameTime gameTime,
             Player player, DayNightCycle dayNight, Atmosphere atmo,
@@ -432,6 +487,12 @@ namespace Project_XNA
             int overlayX = 10;
             int overlayY = 10;
 
+            string weatherLine = Weather != null ? "F10 WEATHER " + Weather.State.ToString().ToUpper() + " " + Weather.Intensity.ToString("F2") + " DROPS " + Weather.DropCount.ToString() : "WEATHER OFF";
+            string creatureLine = Creatures != null ? "CREATURES " + Creatures.ActiveCount.ToString() : "CREATURES OFF";
+            string ambientLine = Ambient != null ? "AMBIENT " + Ambient.Count.ToString() : "AMBIENT OFF";
+            string ecoLine = Ecology != null ? "ECO DECAY " + Ecology.DecayingLeafCount.ToString() + " ACORNS " + Ecology.FallingAcornCount.ToString() + " DRIPS " + Ecology.DripCount.ToString() : "ECO OFF";
+            string mistLine = Mist != null ? "F11 MIST " + Mist.Intensity.ToString("F2") : "MIST OFF";
+
             string[] debugLines = new string[]
             {
                 "F1 FAST TIME " + (debugFastTime ? "ON" : "OFF"),
@@ -442,17 +503,21 @@ namespace Project_XNA
                 "F7 HITBOX " + (debugShowHitbox ? "ON" : "OFF"),
                 "F8 PARTICLES " + (debugParticlesVisible ? "ON" : "OFF"),
                 "F9 WIND " + (float.IsNaN(debugWindOverride) ? "AUTO" : debugWindOverride.ToString("F1")),
+                weatherLine,
+                mistLine,
+                creatureLine,
+                ambientLine,
+                ecoLine,
                 "SAPLINGS " + trees.SaplingTimers.Count.ToString(),
-                "TIME " + ((int)dayNight.TimeOfDay).ToString("D2") + ":" + ((int)((dayNight.TimeOfDay - (int)dayNight.TimeOfDay) * 60f)).ToString("D2"),
-                "SUN LVL " + dayNight.GetSunlightLevel().ToString(),
-                "WIND " + atmo.WindSpeed.ToString("F2"),
+                "TIME " + ((int)dayNight.TimeOfDay).ToString("D2") + ":" + ((int)((dayNight.TimeOfDay - (int)dayNight.TimeOfDay) * 60f)).ToString("D2") + " DAY " + dayNight.DayCount.ToString(),
+                "SUN LVL " + (Lighting != null ? Lighting.CurrentSunlightLevel : dayNight.GetSunlightLevel()).ToString(),
+                "WIND " + atmo.WindSpeed.ToString("F2") + " GUSTS " + atmo.GustCount.ToString(),
                 "PARTICLES " + particles.Count.ToString(),
                 "POS " + ((int)player.Position.X).ToString() + " " + ((int)player.Position.Y).ToString(),
                 "WORLD " + world.Width.ToString() + "X" + world.Height.ToString(),
                 "FPS " + ((int)(1.0 / gameTime.ElapsedGameTime.TotalSeconds)).ToString(),
             };
 
-            // Background
             int maxLineW = 0;
             foreach (string line in debugLines)
                 if (line.Length > maxLineW) maxLineW = line.Length;
@@ -460,7 +525,6 @@ namespace Project_XNA
             int bgH = debugLines.Length * lineH + 12;
             sb.Draw(blankTexture, new Rectangle(overlayX - 4, overlayY - 4, bgW, bgH), new Color(0, 0, 0, 180));
 
-            // Draw each line using PixelFont
             for (int lineIdx = 0; lineIdx < debugLines.Length; lineIdx++)
             {
                 int ly = overlayY + lineIdx * lineH;

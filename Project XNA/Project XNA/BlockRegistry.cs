@@ -161,7 +161,7 @@ namespace Project_XNA
                 IsDecor = true
             });
             Register(BlockID.Mushroom, new BlockData {
-                Name = "Mushroom", Color = new Color(200, 90, 80), MaxHealth = 1,
+                Name = "Mushroom", Color = new Color(90, 170, 230), MaxHealth = 1,
                 IsSolid = false, IsOpaque = false, MaxStack = GameConfig.Items.DefaultMaxStack,
                 DropsItem = true, DropItemID = BlockID.Mushroom, DropCount = 1,
                 IsDecor = true, LightEmission = 7

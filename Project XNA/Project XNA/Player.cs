@@ -104,6 +104,20 @@ namespace Project_XNA
                 }
                 Velocity.Y = 0;
             }
+            else if (Velocity.Y >= 0 && Velocity.Y <= Gravity * 4f)
+            {
+                // Standing probe: after landing, gravity adds a fraction of a pixel per frame that the
+                // integer bounds truncate away, so the box only re-touches the floor every third frame.
+                // A 1 px probe below the feet keeps IsGrounded stable and the feet pinned to the tile top.
+                Bounds.Y = (int)Position.Y;
+                if (world.CheckCollision(new Rectangle(Bounds.X, Bounds.Bottom, Bounds.Width, 1)))
+                {
+                    int floorTile = (int)Math.Floor((float)Bounds.Bottom / world.TileSize);
+                    Position.Y = floorTile * world.TileSize - Bounds.Height;
+                    Velocity.Y = 0;
+                    IsGrounded = true;
+                }
+            }
             Bounds.Y = (int)Position.Y;
 
             // World boundary clamping
