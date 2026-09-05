@@ -14,6 +14,8 @@ namespace Project_XNA
         public float WindTarget = GameConfig.Atmosphere.DefaultWindSpeed;
         public float WindChangeTimer = 0f;
         public float GlobalTime = 0f;
+        /// <summary>Multiplier on how often gust fronts spawn (weather lowers it during storms = more gusts).</summary>
+        public float GustFrequencyMult = 1f;
         private Random rng = new Random();
 
         public Cloud[] Clouds;

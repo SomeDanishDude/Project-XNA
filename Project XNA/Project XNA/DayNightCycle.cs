@@ -6,6 +6,42 @@ namespace Project_XNA
     {
         public float TimeOfDay = GameConfig.DayNight.DayStart;
         public float FullCycleSeconds = GameConfig.DayNight.FullCycleSeconds;
+        /// <summary>Number of completed day cycles since the world started (transient; drives the moon phase).</summary>
+        public int DayCount = 0;
+
+        /// <summary>Sunlight level without integer truncation (4.0 .. 15.0) for smooth sky fades.</summary>
+        public float GetSunlightLevelFloat()
+        {
+            float night = GameConfig.DayNight.NightSunlight;
+            float day = GameConfig.DayNight.DaySunlight;
+            if (TimeOfDay >= GameConfig.DayNight.DayStart && TimeOfDay < GameConfig.DayNight.DayEnd)
+                return day;
+            else if (TimeOfDay >= GameConfig.DayNight.NightStart || TimeOfDay < GameConfig.DayNight.DawnStart)
+                return night;
+            else if (TimeOfDay >= GameConfig.DayNight.DawnStart && TimeOfDay < GameConfig.DayNight.DayStart)
+            {
+                float t = (TimeOfDay - GameConfig.DayNight.DawnStart) / (GameConfig.DayNight.DayStart - GameConfig.DayNight.DawnStart);
+                return night + t * (day - night);
+            }
+            else
+            {
+                float t = (TimeOfDay - GameConfig.DayNight.DayEnd) / (GameConfig.DayNight.NightStart - GameConfig.DayNight.DayEnd);
+                return day - t * (day - night);
+            }
+        }
+
+        /// <summary>Sky colour at the top of the screen. (Placeholder: the SkyRenderer work refines these palettes.)</summary>
+        public Color GetZenithColor()
+        {
+            Color c = GetSkyColor();
+            return new Color((byte)(c.R * 0.75f), (byte)(c.G * 0.8f), (byte)(c.B * 0.95f));
+        }
+
+        /// <summary>Sky colour at the horizon.</summary>
+        public Color GetHorizonColor()
+        {
+            return GetSkyColor();
+        }
 
         public int GetSunlightLevel()
         {
@@ -28,7 +64,7 @@ namespace Project_XNA
         public void Update(float dt, float multiplier)
         {
             TimeOfDay += (24f / FullCycleSeconds) * dt * multiplier;
-            if (TimeOfDay >= 24f) TimeOfDay -= 24f;
+            if (TimeOfDay >= 24f) { TimeOfDay -= 24f; DayCount++; }
         }
 
         public Color GetSkyColor()
