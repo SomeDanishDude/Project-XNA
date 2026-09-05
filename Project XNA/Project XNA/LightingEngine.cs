@@ -17,6 +17,9 @@ namespace Project_XNA
         private static readonly int[] dx4 = new int[] { -1, 1, 0, 0 };
         private static readonly int[] dy4 = new int[] { 0, 0, -1, 1 };
 
+        // First opaque row per column from the last full relight (the bottom of the sunlit shaft)
+        private int[] firstOpaque;
+
         public LightingEngine(World world)
         {
             this.world = world;
@@ -41,19 +44,17 @@ namespace Project_XNA
             Array.Clear(world.Light, 0, world.Light.Length);
 
             // Phase 2: Sunlight columns - walk each column top-to-bottom until the first opaque tile
-            int deepestSunlit = 0;
+            if (firstOpaque == null || firstOpaque.Length != world.Width) firstOpaque = new int[world.Width];
+            byte sun = (byte)CurrentSunlightLevel;
             for (int x = 0; x < world.Width; x++)
             {
-                for (int y = 0; y < world.Height; y++)
+                int y = 0;
+                while (y < world.Height && !world.IsBlockOpaque(world.Tiles[x, y]))
                 {
-                    if (!world.IsBlockOpaque(world.Tiles[x, y]))
-                    {
-                        world.Light[x, y] = (byte)CurrentSunlightLevel;
-                        if (y > deepestSunlit) deepestSunlit = y;
-                    }
-                    else
-                        break;
+                    world.Light[x, y] = sun;
+                    y++;
                 }
+                firstOpaque[x] = y;
             }
 
             // Phase 3: Seed light-emitting tiles (torches, glowing fungus...)
@@ -63,9 +64,28 @@ namespace Project_XNA
                 if (e > world.Light[p.X, p.Y]) world.Light[p.X, p.Y] = e;
             }
 
-            // Phase 4: Seed the BFS only where light can exist: the sunlit band and boxes around light sources
+            // Phase 4: Seed the BFS only from sunlit cells that border a non-sunlit cell (the bottom of each
+            // shaft and the steps where a neighbouring column is shallower) plus boxes around light sources.
+            // Cost is O(width + terrain relief) instead of O(width x deepest shaft).
+            if (sun > 1)
+            {
+                for (int x = 0; x < world.Width; x++)
+                {
+                    int fo = firstOpaque[x];
+                    if (fo == 0) continue;
+                    int left = x > 0 ? firstOpaque[x - 1] : fo;
+                    int right = x < world.Width - 1 ? firstOpaque[x + 1] : fo;
+                    int from = Math.Min(fo - 1, Math.Min(left, right));
+                    if (from < 0) from = 0;
+                    for (int y = from; y < fo; y++)
+                    {
+                        queueX.Enqueue(x);
+                        queueY.Enqueue(y);
+                        queueL.Enqueue(world.Light[x, y]);
+                    }
+                }
+            }
             int radius = GameConfig.Lighting.MaxLightLevel + 1;
-            SeedRegion(0, 0, world.Width, Math.Min(world.Height, deepestSunlit + 2));
             foreach (Point p in world.LightSources)
                 SeedRegion(p.X - radius, p.Y - radius, p.X + radius + 1, p.Y + radius + 1);
             RunSpread();

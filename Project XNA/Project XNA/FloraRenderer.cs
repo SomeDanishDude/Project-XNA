@@ -486,6 +486,13 @@ namespace Project_XNA
         /// </summary>
         public static void DrawBackwall(SpriteBatch sb, Texture2D pixel, World world, int x, int y, int tileSize, bool drawBevels)
         {
+            DrawBackwall(sb, pixel, world, x, y, tileSize, drawBevels, 1f);
+        }
+
+        /// <summary>Backwall lit by the tile's own light (0..1); the renderer no longer films it afterwards.</summary>
+        public static void DrawBackwall(SpriteBatch sb, Texture2D pixel, World world, int x, int y, int tileSize, bool drawBevels, float brightness)
+        {
+            if (brightness <= 0.001f) return;   // pitch black: nothing to see, nothing to draw
             int depth = y - world.GetSurfaceHeight(x);
             if (depth <= 0) return;
 
@@ -499,11 +506,11 @@ namespace Project_XNA
             if (IsRock(tl) || IsRock(tr) || IsRock(tu) || IsRock(td)) t = 1f;
             Color wall = Color.Lerp(BackwallDirt, BackwallStone, t);
             float shade = 0.9f + (h & 0xFF) / 255f * 0.1f;
-            Rect(sb, pixel, x0, y0, tileSize, tileSize, Lit(wall, 0.6f * shade));
-            if (h % 7 == 0)
-                Rect(sb, pixel, x0 + ((h >> 8) % 13), y0 + ((h >> 12) % 13), 2, 2, Lit(wall, 0.48f * shade));
+            Rect(sb, pixel, x0, y0, tileSize, tileSize, Lit(wall, 0.6f * shade * brightness));
 
             if (!drawBevels) return;
+            if (h % 7 == 0)
+                Rect(sb, pixel, x0 + ((h >> 8) % 13), y0 + ((h >> 12) % 13), 2, 2, Lit(wall, 0.48f * shade * brightness));
             if (BlockProperties.IsBlockOpaque(tl)) Rect(sb, pixel, x0, y0, 3, tileSize, Color.Black * 0.27f);
             if (BlockProperties.IsBlockOpaque(tr)) Rect(sb, pixel, x0 + 13, y0, 3, tileSize, Color.Black * 0.20f);
             if (BlockProperties.IsBlockOpaque(tu)) Rect(sb, pixel, x0, y0, tileSize, 3, Color.Black * 0.35f);

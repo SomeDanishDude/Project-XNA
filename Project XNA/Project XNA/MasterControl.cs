@@ -195,16 +195,20 @@ namespace Project_XNA
             worldInitialized = true;
         }
 
-        private void LoadWorld()
+        /// <summary>Loads the saved world; returns false (and leaves the menu state alone) if the save is missing, corrupt or from another version.</summary>
+        private bool LoadWorld()
         {
-            SaveData data = SaveManager.Load();
-            if (data == null) return;
+            SaveData data;
+            try { data = SaveManager.Load(); }
+            catch (Exception) { return false; }
+            if (data == null) return false;
 
             currentWorldSeed = data.WorldSeed;
 
             world.Initialize(data.WorldWidth, data.WorldHeight);
             Array.Copy(data.Tiles, world.Tiles, data.Tiles.Length);
             world.PlayerPlacedBlocks = data.PlayerPlacedBlocks;
+            world.PlayerPlacedBlocks.RemoveWhere(delegate(Point p) { return p.X < 0 || p.X >= world.Width || p.Y < 0 || p.Y >= world.Height; });
             world.RebuildCaches();
 
             worldGen = new WorldGenerator();
@@ -255,6 +259,7 @@ namespace Project_XNA
 
             WireWorldSystems();
             worldInitialized = true;
+            return true;
         }
 
         protected override void LoadContent()
@@ -386,8 +391,9 @@ namespace Project_XNA
             MenuAction action = menus.UpdateMainMenu(dt, vpW, vpH, mouse, prevMouse);
             if (action == MenuAction.Continue)
             {
-                LoadWorld();
-                currentState = GameState.Playing;
+                if (LoadWorld())
+                    currentState = GameState.Playing;
+                // otherwise stay on the menu: the save was unreadable or from another version
             }
             else if (action == MenuAction.CreateWorld) currentState = GameState.WorldCreation;
             else if (action == MenuAction.Settings)
@@ -470,6 +476,8 @@ namespace Project_XNA
 
         private void UpdatePlaying(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
         {
+            if (!worldInitialized) { currentState = GameState.MainMenu; return; }
+
             // --- STATE TRANSITIONS ---
             if (keyboard.IsKeyDown(Keys.Escape) && !prevKeyboard.IsKeyDown(Keys.Escape))
             {
@@ -696,7 +704,8 @@ namespace Project_XNA
                                          || world.IsTileSolidAt(targetTileX, targetTileY + 1);
 
                     int existingTile = world.GetTile(targetTileX, targetTileY);
-                    bool canPlace = existingTile == BlockID.Air || BlockProperties.IsDecor(existingTile);
+                    bool inWorld = targetTileX >= 0 && targetTileX < world.Width && targetTileY >= 0 && targetTileY < world.Height;
+                    bool canPlace = inWorld && (existingTile == BlockID.Air || BlockProperties.IsDecor(existingTile));
                     if (canPlace && hasAdjacentBlock && mining.MiningCooldown <= 0)
                     {
                         Rectangle blockRect = new Rectangle(targetTileX * tileSize, targetTileY * tileSize, tileSize, tileSize);

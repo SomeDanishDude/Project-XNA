@@ -10,6 +10,15 @@ namespace Project_XNA
     {
         private static readonly NoiseGenerator leafNoise = new NoiseGenerator(1234);
 
+        // Direct-mapped memo for LeafTint: 256x128 tiles (larger than any visible rect), no per-frame allocation.
+        private static readonly int[] leafKey = new int[32768];
+        private static readonly Color[] leafVal = new Color[32768];
+
+        static TileVariant()
+        {
+            for (int i = 0; i < leafKey.Length; i++) leafKey[i] = -1;
+        }
+
         /// <summary>Well-mixed non-negative hash of a tile position.</summary>
         public static int Hash(int x, int y)
         {
@@ -34,6 +43,17 @@ namespace Project_XNA
         /// each tree reads as an individual while a single canopy stays one colour.
         /// </summary>
         public static Color LeafTint(int x, int y)
+        {
+            int key = (x << 12) | (y & 0xFFF);            // x < 8400, y < 2400: unique and non-negative
+            int slot = ((x & 255) << 7) | (y & 127);
+            if (leafKey[slot] == key) return leafVal[slot];
+            Color c = ComputeLeafTint(x, y);
+            leafKey[slot] = key;
+            leafVal[slot] = c;
+            return c;
+        }
+
+        private static Color ComputeLeafTint(int x, int y)
         {
             float n = leafNoise.Get2DNoise(x, y, 0.09f, 1, 0.5f, 2f);
             Color dark = new Color(22, 95, 38);

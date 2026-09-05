@@ -33,11 +33,16 @@ namespace Project_XNA
             BlockDamageTimers.Remove(key);
         }
 
+        private readonly List<Point> decayKeys = new List<Point>();
+
         public void DecayDamage(float dt)
         {
-            List<Point> keys = new List<Point>(BlockDamageTimers.Keys);
-            foreach (Point key in keys)
+            if (BlockDamageTimers.Count == 0) return;
+            decayKeys.Clear();
+            foreach (Point key in BlockDamageTimers.Keys) decayKeys.Add(key);   // struct enumerator, no allocation
+            for (int i = 0; i < decayKeys.Count; i++)
             {
+                Point key = decayKeys[i];
                 float timer = BlockDamageTimers[key] - dt;
                 if (timer <= 0f)
                 {

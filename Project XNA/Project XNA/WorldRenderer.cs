@@ -126,14 +126,19 @@ namespace Project_XNA
             glowingMushrooms.Clear();
 
             // --- PASS 0: BACKWALL (earth behind tunnels and caves) ---
-            bool bevels = camera.Zoom >= 0.75f;
+            // Below 0.75x zoom every 1-3 px detail is sub-pixel, so bevels, specks, moss, bark and tufts are skipped.
+            bool detail = camera.Zoom >= 0.75f;
+            bool anyDamage = mining.BlockDamage.Count > 0;
             for (int x = startX; x < endX; x++)
             {
                 int surface = world.GetSurfaceHeight(x);
                 for (int y = Math.Max(startY, surface + 1); y < endY; y++)
                 {
-                    if (!BlockProperties.IsBlockOpaque(world.Tiles[x, y]))
-                        FloraRenderer.DrawBackwall(sb, blankTexture, world, x, y, tileSize, bevels);
+                    if (BlockProperties.IsBlockOpaque(world.Tiles[x, y])) continue;
+                    float wallLight = world.Light[x, y] / 15f;
+                    if (Torches != null) wallLight *= 1f + Torches.GetFlicker(x, y);
+                    if (wallLight > 1f) wallLight = 1f;
+                    FloraRenderer.DrawBackwall(sb, blankTexture, world, x, y, tileSize, detail, wallLight);
                 }
             }
 
@@ -168,7 +173,7 @@ namespace Project_XNA
                             sb.Draw(woodTex, tileRect, new Color(b, b, b));
                         else
                             sb.Draw(blankTexture, tileRect, TileVariant.Lit(BlockProperties.GetBlockColor(BlockID.Wood), b));
-                        FloraRenderer.DrawTrunkDetails(sb, blankTexture, world, x, y, tileSize, b);
+                        if (detail) FloraRenderer.DrawTrunkDetails(sb, blankTexture, world, x, y, tileSize, b);
                     }
                     else if (blockId == BlockID.Leaves)
                     {
@@ -204,11 +209,11 @@ namespace Project_XNA
                             glowingMushrooms.Add(new Point(x, y));
                     }
 
-                    DrawCracks(sb, crackTextures, mining, x, y, blockId, tileSize);
+                    if (anyDamage) DrawCracks(sb, crackTextures, mining, x, y, blockId, tileSize);
                 }
             }
 
-            // --- PASS 2: SOLID TILES, TORCHES, DARKNESS ---
+            // --- PASS 2: SOLID TILES AND TORCHES ---
             Point hitTile = Feel != null && Feel.HitTimer > 0f ? Feel.HitTile : new Point(-1, -1);
             Point placeTile = Feel != null && Feel.PlaceTimer > 0f ? Feel.PlaceTile : new Point(-1, -1);
 
@@ -253,7 +258,10 @@ namespace Project_XNA
                             tileRect = new Rectangle(tileRect.X + inset, tileRect.Y + inset, tileSize - 2 * inset, tileSize - 2 * inset);
                         }
 
-                        float b = brightness * TileVariant.Shade(x, y);
+                        // The old per-tile black film (Black * 0.6 * (1 - brightness)) is folded into the tint:
+                        // same pixels, half the sprites, no texture switch per tile.
+                        float film = 1f - 0.6f * (1f - brightness);
+                        float b = brightness * film * TileVariant.Shade(x, y);
                         Color lit = new Color(b, b * (1f - 0.12f * warmth), b * (1f - 0.35f * warmth));
                         bool isGrassTop = blockId == BlockID.Grass;
 
@@ -273,39 +281,32 @@ namespace Project_XNA
                                 (byte)(blockColor.R * lit.R / 255f), (byte)(blockColor.G * lit.G / 255f), (byte)(blockColor.B * lit.B / 255f)));
                         }
 
-                        // Grass strip + tufts on grass-topped ground (also covers the missing sprite case)
-                        if (isGrassTop && (spriteTex == null || spriteTex != grassTopTexture))
-                            FloraRenderer.DrawGrassTop(sb, blankTexture, x, y, tileSize, b, FloraRenderer.GrassGreen(WorldGen, x));
-                        else if (isGrassTop)
-                            FloraRenderer.DrawGrassTop(sb, blankTexture, x, y, tileSize, b, FloraRenderer.GrassGreen(WorldGen, x));
+                        // Grass strip + tufts on grass-topped ground (a plain strip when zoomed far out)
+                        if (isGrassTop)
+                        {
+                            Color grassGreen = FloraRenderer.GrassGreen(WorldGen, x);
+                            if (detail)
+                                FloraRenderer.DrawGrassTop(sb, blankTexture, x, y, tileSize, b, grassGreen);
+                            else
+                                sb.Draw(blankTexture, new Rectangle(tileRect.X, tileRect.Y, tileRect.Width, 3), TileVariant.Lit(grassGreen, b));
+                        }
 
-                        DrawTileSpecks(sb, blankTexture, blockId, x, y, tileSize, b);
+                        if (detail)
+                        {
+                            DrawTileSpecks(sb, blankTexture, blockId, x, y, tileSize, b);
 
-                        // Moss on damp dark faces underground
-                        if ((blockId == BlockID.Stone || blockId == BlockID.Dirt) && y > surface && light <= 9)
-                            FloraRenderer.DrawMoss(sb, blankTexture, world, x, y, tileSize, b);
+                            // Moss on damp dark faces underground
+                            if ((blockId == BlockID.Stone || blockId == BlockID.Dirt) && y > surface && light <= 9)
+                                FloraRenderer.DrawMoss(sb, blankTexture, world, x, y, tileSize, b);
+                        }
 
                         // Hit flash
                         if (x == hitTile.X && y == hitTile.Y)
                             sb.Draw(blankTexture, tileRect, Color.White * (0.45f * Feel.HitTimer / GameConfig.Feel.HitFlashTime));
 
-                        DrawCracks(sb, crackTextures, mining, x, y, blockId, tileSize);
+                        if (anyDamage) DrawCracks(sb, crackTextures, mining, x, y, blockId, tileSize);
                     }
-
-                    // --- DARKNESS OVERLAY ---
-                    // Open-sky air and the flora standing in it are lit by the sky layers themselves: no black film
-                    // (that film was what turned dusk into mud). Underground air darkens the backwall fully; solids
-                    // get a softer film so night terrain reads as a dark silhouette instead of pure black.
-                    if (light < 15)
-                    {
-                        bool openSky = !BlockProperties.IsBlockOpaque(blockId) && light >= sunlight && y <= surface;
-                        if (!openSky)
-                        {
-                            float darkness = 1f - brightness;
-                            if (BlockProperties.IsBlockOpaque(blockId)) darkness *= 0.6f;
-                            sb.Draw(blankTexture, new Rectangle(x * tileSize, y * tileSize, tileSize, tileSize), Color.Black * darkness);
-                        }
-                    }
+                    // No darkness film: open-sky air shows the sky layers, backwall and solids carry their own light.
                 }
             }
 
