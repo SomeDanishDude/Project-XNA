@@ -20,6 +20,11 @@ namespace Project_XNA
 
         public int Health = GameConfig.PlayerConfig.DefaultHealth;
         public int MaxHealth = GameConfig.PlayerConfig.DefaultHealth;
+        public float InvincibilityTimer = 0f;
+        public float MeleeCooldown = 0f;
+        public float HealthRegenTimer = 0f;
+        public int SpawnTileX;
+        public int SpawnTileY;
 
         public Player()
         {
@@ -28,11 +33,22 @@ namespace Project_XNA
 
         public void Spawn(int tileX, int tileY, int tileSize)
         {
+            SpawnTileX = tileX;
+            SpawnTileY = tileY;
             Position = new Vector2(tileX * tileSize, (tileY - GameConfig.PlayerConfig.SpawnYOffset) * tileSize);
             Bounds.X = (int)Position.X;
             Bounds.Y = (int)Position.Y;
+            Velocity = Vector2.Zero;
             Health = MaxHealth;
+            InvincibilityTimer = 0f;
         }
+
+        public void Respawn(int tileSize)
+        {
+            Spawn(SpawnTileX, SpawnTileY, tileSize);
+        }
+
+        public bool IsAlive { get { return Health > 0; } }
 
         public void Update(KeyboardState keyboard, float dt, World world)
         {

@@ -51,6 +51,7 @@ namespace Project_XNA
             GraphicsDevice gd, Camera2D camera, Player player, PlayerRenderer playerRenderer,
             DayNightCycle dayNight, Atmosphere atmo, ParticleSystem particles,
             MiningSystem mining, Inventory inventory, List<ItemEntity> itemEntities,
+            EnemySystem enemies,
             int targetTileX, int targetTileY, bool targetInRange, bool smartCursorEnabled,
             bool debugShowHitbox, bool debugParticlesVisible, GameTime gameTime)
         {
@@ -310,6 +311,15 @@ namespace Project_XNA
                 }
             }
 
+            // Draw the player (flicker during invincibility frames)
+            bool drawPlayer = true;
+            if (player.InvincibilityTimer > 0f)
+            {
+                int flick = (int)(player.InvincibilityTimer * 20f);
+                if ((flick & 1) == 0) drawPlayer = false;
+            }
+            if (drawPlayer)
+                playerRenderer.Draw(sb, blankTexture, player);
             // --- ENTITIES ---
             playerRenderer.DrawShadow(sb, circleTexture, player, world, timeOfDay);
             if (Creatures != null) Creatures.DrawWorld(sb, blankTexture);
@@ -321,6 +331,21 @@ namespace Project_XNA
             ItemEntityRenderer.Draw(sb, blankTexture, circleTexture, itemEntities, world, globalTime,
                 camera.Position, camera.GetHalfViewSize(gd.Viewport));
 
+            // Draw enemies (after player for foreground)
+            if (enemies != null)
+            {
+                enemies.Draw(sb, blankTexture, world);
+#if DEBUG
+                if (debugShowHitbox)
+                {
+                    foreach (Enemy e in enemies.Enemies)
+                        sb.Draw(blankTexture, e.Bounds, Color.Yellow * 0.4f);
+                }
+#endif
+            }
+
+            // Draw item entities
+            for (int i = 0; i < itemEntities.Count; i++)
             // --- EFFECTS ---
             if (debugParticlesVisible)
             {

@@ -136,6 +136,7 @@
     <Compile Include="SaveManager.cs" />
     <Compile Include="GameConfig.cs" />
     <Compile Include="BlockRegistry.cs" />
+    <Compile Include="EnemySystem.cs" />
     <Compile Include="TileVariant.cs" />
     <Compile Include="DrawUtil.cs" />
     <Compile Include="AmbientParticleSystem.cs" />

@@ -35,6 +35,7 @@ namespace Project_XNA
         InventoryUI inventoryUI;
         WorldRenderer worldRenderer;
         Inventory inventory;
+        EnemySystem enemies;
         List<ItemEntity> itemEntities = new List<ItemEntity>();
 
         // --- LIVING WORLD SYSTEMS ---
@@ -115,6 +116,7 @@ namespace Project_XNA
             player = new Player();
             playerRenderer = new PlayerRenderer();
             inventoryUI = new InventoryUI();
+            enemies = new EnemySystem();
 
             // Living-world systems that do not depend on a specific world
             sky = new SkyRenderer(12345);
@@ -187,6 +189,7 @@ namespace Project_XNA
             mining.Clear();
             particles.Clear();
             itemEntities.Clear();
+            enemies.Clear();
             inventoryUI = new InventoryUI();
             inventory = new Inventory(GameConfig.Inventory.TotalSlots, GameConfig.Inventory.HotbarSize);
             player.Health = player.MaxHealth;
@@ -247,7 +250,14 @@ namespace Project_XNA
             mining.Clear();
             particles.Clear();
             itemEntities.Clear();
+            enemies.Clear();
             inventoryUI = new InventoryUI();
+
+            // Restore spawn point at world center surface
+            int spawnX = data.WorldWidth / 2;
+            int spawnY = worldGen.FindSpawnY(world, spawnX);
+            player.SpawnTileX = spawnX;
+            player.SpawnTileY = spawnY;
 
             foreach (ItemEntityData ied in data.ItemEntities)
             {
@@ -547,6 +557,43 @@ namespace Project_XNA
             playerRenderer.UpdateAnimation(dt, Math.Abs(player.Velocity.X), player.IsGrounded);
             feel.Update(player, playerRenderer, world, particles, cameraController, dt);
 
+            // --- PLAYER COMBAT TIMERS / REGEN ---
+            if (player.InvincibilityTimer > 0f) player.InvincibilityTimer -= dt;
+            if (player.MeleeCooldown > 0f) player.MeleeCooldown -= dt;
+            if (player.IsAlive && player.Health < player.MaxHealth)
+            {
+                player.HealthRegenTimer += dt;
+                if (player.HealthRegenTimer >= GameConfig.PlayerConfig.HealthRegenInterval)
+                {
+                    player.HealthRegenTimer = 0f;
+                    player.Health = Math.Min(player.MaxHealth,
+                        player.Health + GameConfig.PlayerConfig.HealthRegenAmount);
+                }
+            }
+            else
+            {
+                player.HealthRegenTimer = 0f;
+            }
+
+            // --- DEATH / RESPAWN ---
+            if (!player.IsAlive)
+            {
+                Random deathRng = new Random();
+                for (int i = 0; i < 24; i++)
+                {
+                    float angle = (float)(deathRng.NextDouble() * Math.PI * 2);
+                    float speed = 30f + (float)deathRng.NextDouble() * 60f;
+                    particles.Spawn(
+                        new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y),
+                        new Vector2((float)Math.Cos(angle) * speed, (float)Math.Sin(angle) * speed - 30f),
+                        0.7f, new Color(180, 30, 30), 2f);
+                }
+                player.Respawn(world.TileSize);
+                enemies.Clear();
+            }
+
+            // --- CAMERA ---
+            camera.Position = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
             // --- CAMERA (smooth follow, look-ahead, dip, shake) ---
             cameraController.Update(camera, player, mouse, GraphicsDevice.Viewport, world, dt);
 
@@ -645,6 +692,35 @@ namespace Project_XNA
                 mining.MiningCooldown -= dt;
 
             // --- INTERACTION ---
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
+
+            // --- MELEE COMBAT (left-click on enemy takes priority over mining) ---
+            bool meleeHit = false;
+            if (mouse.LeftButton == ButtonState.Pressed
+                && !inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH)
+                && player.MeleeCooldown <= 0f)
+            {
+                Enemy hovered = enemies.GetEnemyAtPoint(mouseWorldPos, GameConfig.PlayerConfig.MeleeRange);
+                if (hovered != null)
+                {
+                    Vector2 attackOrigin = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
+                    float distSq = (hovered.Bounds.Center.X - attackOrigin.X) * (hovered.Bounds.Center.X - attackOrigin.X)
+                                 + (hovered.Bounds.Center.Y - attackOrigin.Y) * (hovered.Bounds.Center.Y - attackOrigin.Y);
+                    float meleeRangeSq = GameConfig.PlayerConfig.MeleeRange * GameConfig.PlayerConfig.MeleeRange;
+                    if (distSq <= meleeRangeSq)
+                    {
+                        if (enemies.TryMeleeAttack(attackOrigin, player.FacingRight,
+                            GameConfig.PlayerConfig.MeleeDamage, GameConfig.PlayerConfig.MeleeRange, particles))
+                        {
+                            player.MeleeCooldown = GameConfig.PlayerConfig.MeleeCooldown;
+                            meleeHit = true;
+                        }
+                    }
+                }
+            }
+
+            if (!meleeHit && targetInRange && !inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH))
             bool mouseOverHud = inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH);
             bool mouseHeldOnBlock = false;
             if (targetInRange && !mouseOverHud)
@@ -813,6 +889,14 @@ namespace Project_XNA
                 }
             }
 
+            // --- ENEMIES ---
+            enemies.Update(dt, world, player, particles);
+            enemies.TrySpawn(dt, world, player, camera, vpW, vpH, dayNight);
+
+            // --- ATMOSPHERE ---
+            atmosphere.Update(dt);
+            atmosphere.UpdateClouds(dt, world.Width, world.TileSize);
+            particles.Update(dt, atmosphere.WindSpeed);
             // --- ATMOSPHERE, WEATHER, AMBIENT LIFE ---
             Vector2 halfView = camera.GetHalfViewSize(GraphicsDevice.Viewport);
             int visStartX, visStartY, visEndX, visEndY;
@@ -892,6 +976,7 @@ namespace Project_XNA
                 grassTopTexture, circleTexture, crackTextures,
                 GraphicsDevice, camera, player, playerRenderer,
                 dayNight, atmosphere, particles, mining, inventory, itemEntities,
+                enemies,
                 targetTileX, targetTileY, targetInRange, smartCursorEnabled,
                 showHitbox, showParticles, gameTime);
 
