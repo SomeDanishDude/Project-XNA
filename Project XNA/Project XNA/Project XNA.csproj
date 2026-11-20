@@ -137,6 +137,31 @@
     <Compile Include="GameConfig.cs" />
     <Compile Include="BlockRegistry.cs" />
     <Compile Include="EnemySystem.cs" />
+    <Compile Include="TileVariant.cs" />
+    <Compile Include="DrawUtil.cs" />
+    <Compile Include="AmbientParticleSystem.cs" />
+    <Compile Include="CameraController.cs" />
+    <Compile Include="CreatureRenderer.cs" />
+    <Compile Include="CreatureSystem.Bats.cs" />
+    <Compile Include="CreatureSystem.Birds.cs" />
+    <Compile Include="CreatureSystem.Ground.cs" />
+    <Compile Include="CreatureSystem.Insects.cs" />
+    <Compile Include="CreatureSystem.Sky.cs" />
+    <Compile Include="CreatureSystem.cs" />
+    <Compile Include="EcologySystem.cs" />
+    <Compile Include="FloraRenderer.cs" />
+    <Compile Include="GameConfig.Ambient.cs" />
+    <Compile Include="GameConfig.Ecology.cs" />
+    <Compile Include="GameConfig.Fauna.cs" />
+    <Compile Include="GameConfig.Feel.cs" />
+    <Compile Include="GameConfig.Sky.cs" />
+    <Compile Include="GameConfig.Weather.cs" />
+    <Compile Include="GroundMist.cs" />
+    <Compile Include="ItemEntityRenderer.cs" />
+    <Compile Include="PlayerFeel.cs" />
+    <Compile Include="SkyRenderer.cs" />
+    <Compile Include="TorchGlow.cs" />
+    <Compile Include="WeatherSystem.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Game.ico" />

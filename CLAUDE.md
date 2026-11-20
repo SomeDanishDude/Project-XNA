@@ -51,7 +51,22 @@ Project-XNA/
     │   ├── NoiseGenerator.cs          # Perlin noise for terrain
     │   ├── PixelFont.cs               # Custom pixel font rendering
     │   ├── MenuScreens.cs             # Main menu, settings, and UI screens
-    │   └── SaveManager.cs             # GZip binary save/load system
+    │   ├── SaveManager.cs             # GZip binary save/load system
+    │   ├── TileVariant.cs             # Position-hash tile variation (shade, leaf tints)
+    │   ├── DrawUtil.cs                # Line / circle / ellipse SpriteBatch helpers
+    │   ├── SkyRenderer.cs             # Gradient sky, sun/moon, stars, clouds, god rays, treeline
+    │   ├── WeatherSystem.cs           # Clear/Overcast/Rain/Storm cycle, rain, lightning, rainbow
+    │   ├── GroundMist.cs              # Dawn / after-rain valley fog
+    │   ├── AmbientParticleSystem.cs   # Falling leaves, pollen motes, grass seeds
+    │   ├── CreatureSystem*.cs         # Pooled fauna (partial class): insects, birds, ground, bats, sky flocks
+    │   ├── CreatureRenderer.cs        # Rect compositions for every creature
+    │   ├── EcologySystem.cs           # Random-tick ecology, canopy decay, acorns, vines, fungus, cave drips
+    │   ├── FloraRenderer.cs           # Decor blocks, grass tops, trunk details, moss, backwall, fungus glow
+    │   ├── PlayerFeel.cs              # Landing/footstep dust, blink, squash, grass rustle, mining events
+    │   ├── CameraController.cs        # Smooth follow, look-ahead, dead-zone, landing dip, trauma shake
+    │   ├── ItemEntityRenderer.cs      # Outlined, bobbing, spinning item drops
+    │   ├── TorchGlow.cs               # Torch flicker / warm tint buffers and additive halos
+    │   └── GameConfig.<Module>.cs     # Per-module tunables (GameConfig is a partial class)
     └── Project XNAContent/            # Content pipeline project
         ├── Project XNAContent.contentproj
         └── Tiles/                     # 16×16 tile sprites (PNG)
@@ -75,6 +90,8 @@ Project-XNA/
 
 ### Build Commands
 
+Use the .NET 4.0 MSBuild (`C:/Windows/Microsoft.NET/Framework/v4.0.30319/MSBuild.exe`, the one Visual Studio 2010 uses). Newer MSBuilds (VS 2017+) stop with "Your installation of XNA Game Studio does not support this project" because the XNA 4.0 targets only accept the VS2010-era toolchain.
+
 ```bash
 # Debug build
 msbuild "Project XNA.sln" /p:Configuration=Debug /p:Platform=x86
@@ -82,6 +99,10 @@ msbuild "Project XNA.sln" /p:Configuration=Debug /p:Platform=x86
 # Release build
 msbuild "Project XNA.sln" /p:Configuration=Release /p:Platform=x86
 ```
+
+### Without XNA Game Studio (fallback)
+
+If the XNA Game Studio MSBuild targets are not installed (MSB4226 on `Microsoft.Xna.GameStudio.targets`), the game still compiles with the plain C# 5 compiler against the XNA 4.0 assemblies in the GAC. Build a response file listing `-target:winexe -platform:x86 -define:DEBUG;TRACE;WINDOWS`, `-r:` entries for `Microsoft.Xna.Framework.dll`, `Microsoft.Xna.Framework.Game.dll` and `Microsoft.Xna.Framework.Graphics.dll` from `C:\Windows\Microsoft.NET\assembly\GAC_32\...\v4.0_4.0.0.0__842cf8be1de50553\`, plus every `<Compile Include>` from the csproj, then run `C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe @build.rsp`. The exe runs without the Content folder (textures fall back to procedural drawing).
 
 ### Output Locations
 
@@ -123,6 +144,11 @@ The `GameState` enum controls game flow:
 | **Environment** | `DayNightCycle.cs`, `LightingEngine.cs`, `TreeSystem.cs`, `ParticleSystem.cs` | Lighting (15 levels), day/night, trees, particles |
 | **UI** | `MenuScreens.cs`, `InventoryUI.cs` | Menus, settings, HUD, inventory screen |
 | **Persistence** | `SaveManager.cs` | GZip-compressed binary save/load for world, player, inventory |
+| **Sky & Weather** | `SkyRenderer.cs`, `WeatherSystem.cs`, `GroundMist.cs`, `Atmosphere.cs` | Gradient sky, celestial bodies, clouds + shadows, wind gust field, weather cycle, lightning, mist |
+| **Fauna** | `CreatureSystem*.cs`, `CreatureRenderer.cs` | 48-slot creature pool around the camera: butterflies, fireflies, birds, rabbits, grasshoppers, worms, bats, sky flocks |
+| **Ecology** | `EcologySystem.cs`, `FloraRenderer.cs`, `TileVariant.cs` | Random ticks near the player (grass spread, blooms, canopy decay, acorns, vines, fungus), decor rendering, backwall |
+| **Player Feel** | `PlayerFeel.cs`, `CameraController.cs`, `ItemEntityRenderer.cs`, `TorchGlow.cs` | Body animation events, dust, grass rustle, mining feedback, camera smoothing/shake, item drop look, torch glow |
+| **Ambient FX** | `AmbientParticleSystem.cs`, `ParticleSystem.cs`, `DrawUtil.cs` | Leaves/pollen/seeds, general particles with gravity/wind scale and tile collision |
 
 ### Item IDs
 
@@ -135,6 +161,9 @@ The `GameState` enum controls game flow:
 | 4 | Iron Ore | 11 | Platform |
 | 5 | Torch | 12 | Workbench |
 | 6 | Wood | 13 | Dirt Wall |
+| 14 | Grass (dirt with a living top; drops Dirt) | 17 | Reed |
+| 15 | Bush | 18 | Vine |
+| 16 | Pebble (drops Stone) | 19 | Mushroom (glows, light 7) |
 
 ## Code Conventions
 
@@ -172,9 +201,15 @@ Uses **conventional commits**:
 - **No CI/CD** — No GitHub Actions, Azure Pipelines, or other CI configured
 - **No linting/formatting** — No `.editorconfig`, StyleCop, or analyzer configuration
 - **Content pipeline:** Textures are compiled from PNG → XNB via XNA Content Pipeline (TextureImporter/TextureProcessor)
-- **Recent refactor:** The codebase was split from a monolithic 2865-line `Game1.cs` into 25+ focused files — maintain this modular structure
+- **Structure:** the codebase was split from a monolithic `Game1.cs` into ~50 focused files (living-world overhaul, September 2026) — maintain this modular structure
 - **Block IDs:** All block/item IDs are defined as named constants in `BlockID` static class — never use raw integer IDs
-- **Save format:** GZip-compressed binary via `SaveManager` — saves to `%AppData%/ProjectXNA/`
+- **Save format:** GZip-compressed binary via `SaveManager` — saves to `Saves/world.sav` next to the exe (SaveVersion 1; the living-world systems are transient and rebuild on load, legacy dirt surfaces are converted to Grass by `EcologySystem.GreenExposedSurface`)
+- **Language level:** the code must compile with the C# 5 compiler (VS2010/XNA era): no string interpolation, null-conditional operators, expression-bodied members, `nameof`, tuples, `out var` or pattern matching
+- **Living-world wiring:** `MasterControl.WireWorldSystems()` creates the per-world systems and plugs them into `WorldRenderer`'s public fields; `WorldRenderer.DrawWorld` is a fixed layer order (sky, weather sky, treeline, backwall, flora, tiles/darkness, shadow, creatures, player, items, ambient, mist, particles, ecology effects, rain, cursor, additive glow)
+- **Tunables:** each module keeps its constants in `GameConfig.<Module>.cs` (`GameConfig` is `partial`); default camera zoom is 2x
+- **Debug keys (DEBUG builds):** F1 fast time, F2 skip 1 h, F3 overlay, F4 spawn tree, F6 player colours, F7 hitbox, F8 particles, F9 wind override, F10 cycle weather, F11 force mist
+- **Block metadata:** `BlockData.IsDecor` marks non-solid decoration that placing a block overwrites; `BlockData.LightEmission` feeds the lighting engine (torch 15, mushroom 7). `World.GetSurfaceHeight(x)` is the ground line per column and `World.LightSources` the emitter registry; both are kept current by `World.SetTile` and rebuilt by `World.RebuildCaches()` after generation/load
+- **Performance rule:** nothing may iterate the whole world per frame; systems work inside the visible tile rect (`Camera2D.GetVisibleTileBounds`) or a radius around the player
 
 ## Key Guidance for AI Assistants
 

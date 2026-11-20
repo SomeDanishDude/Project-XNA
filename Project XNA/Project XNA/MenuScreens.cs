@@ -25,11 +25,50 @@ namespace Project_XNA
 
         private DayNightCycle dayNightCycle;
         private Atmosphere atmosphere;
+        private SkyRenderer sky;
+        private Texture2D circleTexture;
 
-        public MenuScreens(DayNightCycle dayNightCycle, Atmosphere atmosphere)
+        public MenuScreens(DayNightCycle dayNightCycle, Atmosphere atmosphere, SkyRenderer sky)
         {
             this.dayNightCycle = dayNightCycle;
             this.atmosphere = atmosphere;
+            this.sky = sky;
+        }
+
+        /// <summary>
+        /// Stores the 64x64 filled circle texture the sky uses for sun, moon, clouds and tree crowns. Call once after
+        /// LoadContent; the 4-argument Draw* overloads use it (they fall back to the blank pixel when it was never set).
+        /// </summary>
+        public void SetCircleTexture(Texture2D circle)
+        {
+            circleTexture = circle;
+        }
+
+        // ===== SHARED BACKDROP =====
+
+        /// <summary>Advances the title-screen scenery: slow pan, clock, wind and cloud drift.</summary>
+        private void UpdateBackdrop(float dt)
+        {
+            MenuPanOffset += dt * 20f;
+            dayNightCycle.Update(dt, 1f);
+            atmosphere.Update(dt);
+            atmosphere.UpdateClouds(dt);
+        }
+
+        /// <summary>
+        /// Full living sky behind the menus (same renderer as the game): clear weather, light cloud cover,
+        /// the horizon fixed at MenuHorizonFrac of the screen and the camera panning slowly with MenuPanOffset.
+        /// </summary>
+        private void DrawBackdrop(SpriteBatch spriteBatch, Texture2D blankTexture, Texture2D circleTexture, int vpW, int vpH)
+        {
+            float horizonY = vpH * GameConfig.Sky.MenuHorizonFrac;
+            int sunlight = dayNightCycle.GetSunlightLevel();
+            float globalTime = atmosphere.GlobalTime;
+            sky.DrawBackdrop(spriteBatch, spriteBatch.GraphicsDevice, blankTexture, circleTexture, vpW, vpH,
+                MenuPanOffset, horizonY, dayNightCycle, atmosphere,
+                0f, 0.3f, 1f, 0f, globalTime, sunlight);
+            sky.DrawForeground(spriteBatch, blankTexture, circleTexture, vpW, vpH,
+                MenuPanOffset, horizonY, dayNightCycle, atmosphere, 1f, 0f, globalTime, sunlight);
         }
 
         // ===== MAIN MENU =====
@@ -44,8 +83,7 @@ namespace Project_XNA
 
         public MenuAction UpdateMainMenu(float dt, int vpW, int vpH, MouseState mouse, MouseState prevMouse)
         {
-            MenuPanOffset += dt * 20f;
-            dayNightCycle.Update(dt, 1f);
+            UpdateBackdrop(dt);
 
             string[] buttons = GetMainMenuButtons();
             bool hasSave = SaveManager.SaveExists();
@@ -76,43 +114,18 @@ namespace Project_XNA
             return MenuAction.None;
         }
 
+        /// <summary>Contract overload: uses the circle texture given to SetCircleTexture.</summary>
         public void DrawMainMenu(SpriteBatch spriteBatch, Texture2D blankTexture, int vpW, int vpH)
         {
-            // Sky
-            Color skyColor = dayNightCycle.GetSkyColor();
-            spriteBatch.GraphicsDevice.Clear(skyColor);
+            DrawMainMenu(spriteBatch, blankTexture, circleTexture ?? blankTexture, vpW, vpH);
+        }
+
+        public void DrawMainMenu(SpriteBatch spriteBatch, Texture2D blankTexture, Texture2D circleTexture, int vpW, int vpH)
+        {
+            // Sky, mountains, clouds and treeline (clears the device, own batches)
+            DrawBackdrop(spriteBatch, blankTexture, circleTexture, vpW, vpH);
 
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
-
-            // Draw mountains with parallax using MenuPanOffset
-            float skyBrightness = dayNightCycle.GetSunlightLevel() / 15f;
-            float[] mountainHeights1 = atmosphere.MountainHeights1;
-            float[] mountainHeights2 = atmosphere.MountainHeights2;
-
-            if (mountainHeights1 != null)
-            {
-                Color mtColor1 = new Color((byte)(40 * skyBrightness), (byte)(60 * skyBrightness), (byte)(40 * skyBrightness));
-                for (int mx = 0; mx < vpW; mx += 4)
-                {
-                    int idx = (int)((mx + MenuPanOffset * 0.6f) / 8f);
-                    if (mountainHeights1.Length > 0) idx = ((idx % mountainHeights1.Length) + mountainHeights1.Length) % mountainHeights1.Length;
-                    else idx = 0;
-                    int mh = (int)mountainHeights1[idx];
-                    spriteBatch.Draw(blankTexture, new Rectangle(mx, vpH - mh, 4, mh), mtColor1);
-                }
-            }
-            if (mountainHeights2 != null)
-            {
-                Color mtColor2 = new Color((byte)(60 * skyBrightness), (byte)(80 * skyBrightness), (byte)(60 * skyBrightness));
-                for (int mx = 0; mx < vpW; mx += 4)
-                {
-                    int idx = (int)((mx + MenuPanOffset * 0.4f) / 8f);
-                    if (mountainHeights2.Length > 0) idx = ((idx % mountainHeights2.Length) + mountainHeights2.Length) % mountainHeights2.Length;
-                    else idx = 0;
-                    int mh = (int)mountainHeights2[idx];
-                    spriteBatch.Draw(blankTexture, new Rectangle(mx, vpH - mh, 4, mh), mtColor2);
-                }
-            }
 
             // Title
             string title = "2D SURVIVAL";
@@ -158,8 +171,7 @@ namespace Project_XNA
 
         public MenuAction UpdateWorldCreation(float dt, int vpW, int vpH, MouseState mouse, MouseState prevMouse, KeyboardState keyboard, KeyboardState prevKeyboard)
         {
-            MenuPanOffset += dt * 20f;
-            dayNightCycle.Update(dt, 1f);
+            UpdateBackdrop(dt);
 
             if (keyboard.IsKeyDown(Keys.Escape) && !prevKeyboard.IsKeyDown(Keys.Escape))
             {
@@ -193,40 +205,18 @@ namespace Project_XNA
             return MenuAction.None;
         }
 
+        /// <summary>Contract overload: uses the circle texture given to SetCircleTexture.</summary>
         public void DrawWorldCreation(SpriteBatch spriteBatch, Texture2D blankTexture, int vpW, int vpH)
         {
-            Color skyColor = dayNightCycle.GetSkyColor();
-            spriteBatch.GraphicsDevice.Clear(skyColor);
+            DrawWorldCreation(spriteBatch, blankTexture, circleTexture ?? blankTexture, vpW, vpH);
+        }
+
+        public void DrawWorldCreation(SpriteBatch spriteBatch, Texture2D blankTexture, Texture2D circleTexture, int vpW, int vpH)
+        {
+            // Same living backdrop as the main menu
+            DrawBackdrop(spriteBatch, blankTexture, circleTexture, vpW, vpH);
 
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
-
-            // Mountains background (same as main menu)
-            float skyBrightness = dayNightCycle.GetSunlightLevel() / 15f;
-            float[] mountainHeights1 = atmosphere.MountainHeights1;
-            float[] mountainHeights2 = atmosphere.MountainHeights2;
-
-            if (mountainHeights1 != null)
-            {
-                Color mtColor1 = new Color((byte)(40 * skyBrightness), (byte)(60 * skyBrightness), (byte)(40 * skyBrightness));
-                for (int mx = 0; mx < vpW; mx += 4)
-                {
-                    int idx = (int)((mx + MenuPanOffset * 0.6f) / 8f);
-                    if (mountainHeights1.Length > 0) idx = ((idx % mountainHeights1.Length) + mountainHeights1.Length) % mountainHeights1.Length;
-                    else idx = 0;
-                    spriteBatch.Draw(blankTexture, new Rectangle(mx, vpH - (int)mountainHeights1[idx], 4, (int)mountainHeights1[idx]), mtColor1);
-                }
-            }
-            if (mountainHeights2 != null)
-            {
-                Color mtColor2 = new Color((byte)(60 * skyBrightness), (byte)(80 * skyBrightness), (byte)(60 * skyBrightness));
-                for (int mx = 0; mx < vpW; mx += 4)
-                {
-                    int idx = (int)((mx + MenuPanOffset * 0.4f) / 8f);
-                    if (mountainHeights2.Length > 0) idx = ((idx % mountainHeights2.Length) + mountainHeights2.Length) % mountainHeights2.Length;
-                    else idx = 0;
-                    spriteBatch.Draw(blankTexture, new Rectangle(mx, vpH - (int)mountainHeights2[idx], 4, (int)mountainHeights2[idx]), mtColor2);
-                }
-            }
 
             // Title
             string title = "CREATE WORLD";

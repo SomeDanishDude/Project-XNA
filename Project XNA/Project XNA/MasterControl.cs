@@ -38,6 +38,17 @@ namespace Project_XNA
         EnemySystem enemies;
         List<ItemEntity> itemEntities = new List<ItemEntity>();
 
+        // --- LIVING WORLD SYSTEMS ---
+        SkyRenderer sky;
+        WeatherSystem weather;
+        GroundMist mist;
+        AmbientParticleSystem ambient;
+        CreatureSystem creatures;
+        EcologySystem ecology;
+        PlayerFeel feel;
+        CameraController cameraController;
+        TorchGlow torchGlow;
+
         // --- STATE ---
         GameState currentState = GameState.MainMenu;
         GameState previousState = GameState.MainMenu;
@@ -64,6 +75,7 @@ namespace Project_XNA
         bool debugShowHitbox = false;
         bool debugParticlesVisible = true;
         float debugWindOverride = float.NaN;
+        bool debugMistForced = false;
         const float debugTimeMultiplier = 12f;
 #endif
 
@@ -106,10 +118,47 @@ namespace Project_XNA
             inventoryUI = new InventoryUI();
             enemies = new EnemySystem();
 
+            // Living-world systems that do not depend on a specific world
+            sky = new SkyRenderer(12345);
+            weather = new WeatherSystem(Environment.TickCount);
+            mist = new GroundMist();
+            ambient = new AmbientParticleSystem(777);
+            feel = new PlayerFeel(4242);
+            cameraController = new CameraController();
+            torchGlow = new TorchGlow();
+
             atmosphere.InitMenuMountains();
-            menus = new MenuScreens(dayNight, atmosphere);
+            atmosphere.InitClouds(12345, 4200 * GameConfig.Display.TileSize);
+            menus = new MenuScreens(dayNight, atmosphere, sky);
 
             base.Initialize();
+        }
+
+        /// <summary>Creates the per-world systems and plugs everything into the renderer.</summary>
+        private void WireWorldSystems()
+        {
+            creatures = new CreatureSystem(world, currentWorldSeed);
+            ecology = new EcologySystem(world, lighting, trees, particles, worldGen, currentWorldSeed);
+            sky.Reseed(currentWorldSeed);
+
+            weather.Reset();
+            mist.Reset();
+            ambient.Clear();
+            feel.Reset();
+            cameraController.Reset(new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y));
+            camera.Position = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
+
+            worldRenderer.Sky = sky;
+            worldRenderer.Weather = weather;
+            worldRenderer.Mist = mist;
+            worldRenderer.Ambient = ambient;
+            worldRenderer.Creatures = creatures;
+            worldRenderer.Feel = feel;
+            worldRenderer.Torches = torchGlow;
+            worldRenderer.Ecology = ecology;
+            worldRenderer.Trees = trees;
+            worldRenderer.WorldGen = worldGen;
+            worldRenderer.Lighting = lighting;
         }
 
         private void StartNewWorld(int width, int height)
@@ -122,6 +171,9 @@ namespace Project_XNA
 
             int spawnX = width / 2;
             int spawnY = worldGen.FindSpawnY(world, spawnX);
+            worldGen.EnsureSpawnPlatform(world, spawnX, spawnY);
+            world.RebuildCaches();
+
             player.Spawn(spawnX, spawnY, world.TileSize);
             playerRenderer.InitAppearance(currentWorldSeed);
 
@@ -142,21 +194,32 @@ namespace Project_XNA
             inventory = new Inventory(GameConfig.Inventory.TotalSlots, GameConfig.Inventory.HotbarSize);
             player.Health = player.MaxHealth;
 
+            WireWorldSystems();
             worldInitialized = true;
         }
 
-        private void LoadWorld()
+        /// <summary>Loads the saved world; returns false (and leaves the menu state alone) if the save is missing, corrupt or from another version.</summary>
+        private bool LoadWorld()
         {
-            SaveData data = SaveManager.Load();
-            if (data == null) return;
+            SaveData data;
+            try { data = SaveManager.Load(); }
+            catch (Exception) { return false; }
+            if (data == null) return false;
 
             currentWorldSeed = data.WorldSeed;
 
             world.Initialize(data.WorldWidth, data.WorldHeight);
             Array.Copy(data.Tiles, world.Tiles, data.Tiles.Length);
             world.PlayerPlacedBlocks = data.PlayerPlacedBlocks;
+            world.PlayerPlacedBlocks.RemoveWhere(delegate(Point p) { return p.X < 0 || p.X >= world.Width || p.Y < 0 || p.Y >= world.Height; });
+            world.RebuildCaches();
 
             worldGen = new WorldGenerator();
+            worldGen.InitNoise(currentWorldSeed);
+            worldGen.ComputeBiomeMap(world);
+
+            // Saves made before the Grass block existed have bare dirt surfaces: green them once.
+            EcologySystem.GreenExposedSurface(world);
 
             player.Position = new Microsoft.Xna.Framework.Vector2(data.PlayerX, data.PlayerY);
             player.Bounds.X = (int)data.PlayerX;
@@ -204,7 +267,9 @@ namespace Project_XNA
                     ied.Lifetime));
             }
 
+            WireWorldSystems();
             worldInitialized = true;
+            return true;
         }
 
         protected override void LoadContent()
@@ -246,6 +311,7 @@ namespace Project_XNA
                 crackTextures[s].SetData(crackData);
             }
 
+            // Soft-edged circle: solid core with an anti-aliased rim so halos, shadows and glows blend cleanly
             int circleSize = 64;
             circleTexture = new Texture2D(GraphicsDevice, circleSize, circleSize);
             Color[] circleData = new Color[circleSize * circleSize];
@@ -256,18 +322,19 @@ namespace Project_XNA
                 int cy = i / circleSize;
                 float dist = (float)Math.Sqrt((cx - circleRadius + 0.5f) * (cx - circleRadius + 0.5f)
                                             + (cy - circleRadius + 0.5f) * (cy - circleRadius + 0.5f));
-                circleData[i] = dist <= circleRadius ? Color.White : Color.Transparent;
+                float a = MathHelper.Clamp(circleRadius - dist, 0f, 1f);
+                circleData[i] = Color.White * a;
             }
             circleTexture.SetData(circleData);
 
-            tileTextures = new Texture2D[14];
-            tileTextures[1] = TryLoadTexture("Tiles/dirt");
-            tileTextures[2] = TryLoadTexture("Tiles/stone");
-            tileTextures[3] = TryLoadTexture("Tiles/copper_ore");
-            tileTextures[4] = TryLoadTexture("Tiles/iron_ore");
-            tileTextures[5] = TryLoadTexture("Tiles/torch");
-            tileTextures[6] = TryLoadTexture("Tiles/wood");
-            tileTextures[7] = TryLoadTexture("Tiles/leaves");
+            tileTextures = new Texture2D[BlockID.Count];
+            tileTextures[BlockID.Dirt] = TryLoadTexture("Tiles/dirt");
+            tileTextures[BlockID.Stone] = TryLoadTexture("Tiles/stone");
+            tileTextures[BlockID.Copper] = TryLoadTexture("Tiles/copper_ore");
+            tileTextures[BlockID.Iron] = TryLoadTexture("Tiles/iron_ore");
+            tileTextures[BlockID.Torch] = TryLoadTexture("Tiles/torch");
+            tileTextures[BlockID.Wood] = TryLoadTexture("Tiles/wood");
+            tileTextures[BlockID.Leaves] = TryLoadTexture("Tiles/leaves");
             grassTopTexture = TryLoadTexture("Tiles/grass_top");
         }
 
@@ -334,8 +401,9 @@ namespace Project_XNA
             MenuAction action = menus.UpdateMainMenu(dt, vpW, vpH, mouse, prevMouse);
             if (action == MenuAction.Continue)
             {
-                LoadWorld();
-                currentState = GameState.Playing;
+                if (LoadWorld())
+                    currentState = GameState.Playing;
+                // otherwise stay on the menu: the save was unreadable or from another version
             }
             else if (action == MenuAction.CreateWorld) currentState = GameState.WorldCreation;
             else if (action == MenuAction.Settings)
@@ -410,7 +478,7 @@ namespace Project_XNA
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
 
-            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Mining.InteractionRange);
+            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Interaction.InteractionRange);
             bool shouldClose = inventoryUI.UpdateInventory(keyboard, prevKeyboard, mouse, prevMouse, inventory, vpW, vpH, station);
             if (shouldClose)
                 currentState = GameState.Playing;
@@ -418,6 +486,8 @@ namespace Project_XNA
 
         private void UpdatePlaying(GameTime gameTime, KeyboardState keyboard, MouseState mouse)
         {
+            if (!worldInitialized) { currentState = GameState.MainMenu; return; }
+
             // --- STATE TRANSITIONS ---
             if (keyboard.IsKeyDown(Keys.Escape) && !prevKeyboard.IsKeyDown(Keys.Escape))
             {
@@ -431,14 +501,19 @@ namespace Project_XNA
             }
 
             float dt = (float)gameTime.ElapsedGameTime.TotalSeconds;
+            int tileSize = world.TileSize;
+            int vpW = GraphicsDevice.Viewport.Width;
+            int vpH = GraphicsDevice.Viewport.Height;
 
-            // --- DAY/NIGHT CYCLE ---
+            // --- DAY/NIGHT CYCLE & WEATHER ---
             float timeMultiplier = 1f;
 #if DEBUG
             if (debugFastTime) timeMultiplier = debugTimeMultiplier;
 #endif
             dayNight.Update(dt, timeMultiplier);
-            lighting.SetSunlightLevel(dayNight.GetSunlightLevel());
+            weather.Update(dt, dayNight, atmosphere);
+            lighting.SetSunlightLevel(weather.GetEffectiveSunlight(dayNight.GetSunlightLevel()));
+            int sunlight = lighting.CurrentSunlightLevel;
 
 #if DEBUG
             // --- DEBUG KEYS ---
@@ -447,7 +522,7 @@ namespace Project_XNA
             if (keyboard.IsKeyDown(Keys.F2) && !prevKeyboard.IsKeyDown(Keys.F2))
             {
                 dayNight.TimeOfDay += 1f;
-                if (dayNight.TimeOfDay >= 24f) dayNight.TimeOfDay -= 24f;
+                if (dayNight.TimeOfDay >= 24f) { dayNight.TimeOfDay -= 24f; dayNight.DayCount++; }
             }
             if (keyboard.IsKeyDown(Keys.F3) && !prevKeyboard.IsKeyDown(Keys.F3))
                 debugOverlayVisible = !debugOverlayVisible;
@@ -468,11 +543,19 @@ namespace Project_XNA
                 else if (debugWindOverride >= 1f) debugWindOverride = -1f;
                 else debugWindOverride = float.NaN;
             }
+            if (keyboard.IsKeyDown(Keys.F10) && !prevKeyboard.IsKeyDown(Keys.F10))
+                weather.CycleState();
+            if (keyboard.IsKeyDown(Keys.F11) && !prevKeyboard.IsKeyDown(Keys.F11))
+            {
+                debugMistForced = !debugMistForced;
+                mist.DebugForce(debugMistForced ? 1f : -1f);
+            }
 #endif
 
-            // --- PLAYER MOVEMENT ---
+            // --- PLAYER MOVEMENT & FEEL ---
             player.Update(keyboard, dt, world);
             playerRenderer.UpdateAnimation(dt, Math.Abs(player.Velocity.X), player.IsGrounded);
+            feel.Update(player, playerRenderer, world, particles, cameraController, dt);
 
             // --- PLAYER COMBAT TIMERS / REGEN ---
             if (player.InvincibilityTimer > 0f) player.InvincibilityTimer -= dt;
@@ -511,6 +594,8 @@ namespace Project_XNA
 
             // --- CAMERA ---
             camera.Position = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
+            // --- CAMERA (smooth follow, look-ahead, dip, shake) ---
+            cameraController.Update(camera, player, mouse, GraphicsDevice.Viewport, world, dt);
 
             // Smart cursor toggle
             if (keyboard.IsKeyDown(Keys.LeftControl) && prevKeyboard.IsKeyUp(Keys.LeftControl))
@@ -518,7 +603,6 @@ namespace Project_XNA
 
             // Mouse to world coordinates
             Vector2 mouseWorldPos = camera.ScreenToWorld(new Vector2(mouse.X, mouse.Y), GraphicsDevice.Viewport);
-            int tileSize = world.TileSize;
             targetTileX = (int)Math.Floor(mouseWorldPos.X / tileSize);
             targetTileY = (int)Math.Floor(mouseWorldPos.Y / tileSize);
 
@@ -637,14 +721,19 @@ namespace Project_XNA
             }
 
             if (!meleeHit && targetInRange && !inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH))
+            bool mouseOverHud = inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH);
+            bool mouseHeldOnBlock = false;
+            if (targetInRange && !mouseOverHud)
             {
                 if (mouse.LeftButton == ButtonState.Pressed)
                 {
                     int blockId = world.GetTile(targetTileX, targetTileY);
+                    mouseHeldOnBlock = blockId != BlockID.Air;
                     if (blockId != BlockID.Air && mining.MiningCooldown <= 0)
                     {
                         bool destroyed = mining.DamageTile(targetTileX, targetTileY, blockId);
                         mining.MiningCooldown = mining.PickaxeCooldownMax;
+                        feel.OnBlockHit(targetTileX, targetTileY, blockId, playerCenter, particles, world);
 
                         if (destroyed)
                         {
@@ -652,28 +741,32 @@ namespace Project_XNA
                             {
                                 trees.ChopTree(targetTileX, targetTileY, itemEntities,
                                     mining.BlockDamage, mining.BlockDamageTimers);
+                                feel.OnTreeChopped(targetTileX, targetTileY, trees.LastChoppedWood, particles, cameraController, world);
                             }
                             else
                             {
                                 world.SetTile(targetTileX, targetTileY, BlockID.Air);
                                 world.PlayerPlacedBlocks.Remove(new Point(targetTileX, targetTileY));
 
-                                if (blockId != BlockID.Leaves && blockId != BlockID.TallGrass && blockId != BlockID.Flower)
+                                // Data-driven drops (grass drops dirt, pebbles drop stone, decor drops nothing)
+                                Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
+                                BlockData bd = BlockRegistry.Get(blockId);
+                                if (bd.DropsItem)
                                 {
-                                    Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
-                                    itemEntities.Add(new ItemEntity(blockId, dropPos));
+                                    for (int k = 0; k < bd.DropCount; k++)
+                                        itemEntities.Add(new ItemEntity(bd.DropItemID, dropPos));
                                 }
                                 else if (blockId == BlockID.Leaves)
                                 {
                                     Random rng = new Random(targetTileX * 1000 + targetTileY);
                                     if (rng.Next(GameConfig.Trees.AcornDropChance) == 0)
-                                    {
-                                        Vector2 dropPos = new Vector2(targetTileX * tileSize + tileSize / 2f, targetTileY * tileSize + tileSize / 2f);
                                         itemEntities.Add(new ItemEntity(BlockID.Acorn, dropPos));
-                                    }
                                 }
+
+                                feel.OnBlockBroken(targetTileX, targetTileY, blockId, particles, world, cameraController);
                             }
 
+                            creatures.OnBlockBroken(targetTileX, targetTileY, blockId);
                             mining.RemoveDamage(targetTileX, targetTileY);
                             lighting.UpdateLighting(targetTileX, targetTileY);
                         }
@@ -687,7 +780,8 @@ namespace Project_XNA
                                          || world.IsTileSolidAt(targetTileX, targetTileY + 1);
 
                     int existingTile = world.GetTile(targetTileX, targetTileY);
-                    bool canPlace = existingTile == BlockID.Air || existingTile == BlockID.TallGrass || existingTile == BlockID.Flower;
+                    bool inWorld = targetTileX >= 0 && targetTileX < world.Width && targetTileY >= 0 && targetTileY < world.Height;
+                    bool canPlace = inWorld && (existingTile == BlockID.Air || BlockProperties.IsDecor(existingTile));
                     if (canPlace && hasAdjacentBlock && mining.MiningCooldown <= 0)
                     {
                         Rectangle blockRect = new Rectangle(targetTileX * tileSize, targetTileY * tileSize, tileSize, tileSize);
@@ -698,20 +792,20 @@ namespace Project_XNA
                             {
                                 int placedId = selected.ID;
 
-                                bool canPlace = true;
+                                bool canPlaceItem = true;
                                 if (placedId == BlockID.Acorn)
                                 {
                                     int below = world.GetTile(targetTileX, targetTileY + 1);
-                                    bool onDirt = (below == BlockID.Dirt);
+                                    bool onDirt = (below == BlockID.Dirt || below == BlockID.Grass);
                                     bool hasSpace = true;
                                     for (int checkY = targetTileY - 1; checkY >= targetTileY - 7; checkY--)
                                     {
                                         if (world.GetTile(targetTileX, checkY) != BlockID.Air) { hasSpace = false; break; }
                                     }
-                                    canPlace = onDirt && hasSpace;
+                                    canPlaceItem = onDirt && hasSpace;
                                 }
 
-                                if (canPlace)
+                                if (canPlaceItem)
                                 {
                                     inventory.ConsumeSelected();
                                     world.SetTile(targetTileX, targetTileY, placedId);
@@ -719,8 +813,9 @@ namespace Project_XNA
                                     mining.MiningCooldown = mining.PickaxeCooldownMax;
 
                                     if (placedId == BlockID.Acorn)
-                                        trees.SaplingTimers[new Point(targetTileX, targetTileY)] = TreeSystem.SaplingGrowthTime;
+                                        trees.SaplingTimers[new Point(targetTileX, targetTileY)] = 0f;
 
+                                    feel.OnBlockPlaced(targetTileX, targetTileY, placedId, particles);
                                     lighting.UpdateLighting(targetTileX, targetTileY);
                                 }
                             }
@@ -734,11 +829,14 @@ namespace Project_XNA
                     mining.MiningCooldown = 0;
             }
 
+            feel.SetAim(mouseWorldPos, mouseHeldOnBlock, mining.MiningCooldown, mining.PickaxeCooldownMax, player);
+
             // --- BLOCK DAMAGE DECAY ---
             mining.DecayDamage(dt);
 
-            // --- SAPLING GROWTH ---
+            // --- SAPLING GROWTH & ECOLOGY ---
             trees.UpdateSaplings(dt, itemEntities);
+            ecology.Update(dt, player.Bounds.Center.X / tileSize, player.Bounds.Center.Y / tileSize, itemEntities, atmosphere.WindSpeed, sunlight);
 
             // --- HOTBAR ---
             for (int i = 0; i < numKeys.Length; i++)
@@ -782,6 +880,7 @@ namespace Project_XNA
                 if (ie.Collected)
                 {
                     inventory.AddItem(ie.ItemID, 1);
+                    feel.OnItemCollected(ie.Position, ie.ItemID, particles);
                     itemEntities.RemoveAt(i);
                 }
                 else if (ie.Despawned)
@@ -798,11 +897,24 @@ namespace Project_XNA
             atmosphere.Update(dt);
             atmosphere.UpdateClouds(dt, world.Width, world.TileSize);
             particles.Update(dt, atmosphere.WindSpeed);
+            // --- ATMOSPHERE, WEATHER, AMBIENT LIFE ---
+            Vector2 halfView = camera.GetHalfViewSize(GraphicsDevice.Viewport);
+            int visStartX, visStartY, visEndX, visEndY;
+            camera.GetVisibleTileBounds(GraphicsDevice.Viewport, tileSize, world.Width, world.Height,
+                out visStartX, out visStartY, out visEndX, out visEndY);
 
+            atmosphere.Update(dt, camera.Position.X, halfView.X);
+            atmosphere.UpdateClouds(dt, world.Width, world.TileSize);
 #if DEBUG
             if (!float.IsNaN(debugWindOverride))
                 atmosphere.WindSpeed = debugWindOverride;
 #endif
+            weather.UpdateRain(dt, world, camera.Position, halfView.X, halfView.Y, atmosphere);
+            mist.Update(dt, dayNight, weather, sunlight);
+            ambient.Update(dt, world, atmosphere, sunlight, weather.Intensity, visStartX, visStartY, visEndX, visEndY);
+            ecology.UpdateAmbient(visStartX, visStartY, visEndX, visEndY, dt);
+            particles.Update(dt, atmosphere.WindSpeed, world);
+            creatures.Update(dt, camera, GraphicsDevice.Viewport, player, sunlight, atmosphere.WindSpeed, dayNight.TimeOfDay, particles);
         }
 
         // =========================================================
@@ -836,24 +948,16 @@ namespace Project_XNA
 
         private void DrawMainMenu(GameTime gameTime)
         {
-            Color skyColor = dayNight.GetSkyColor();
-            GraphicsDevice.Clear(skyColor);
-
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
-
-            menus.DrawMainMenu(spriteBatch, blankTexture, vpW, vpH);
+            menus.DrawMainMenu(spriteBatch, blankTexture, circleTexture, vpW, vpH);
         }
 
         private void DrawWorldCreation(GameTime gameTime)
         {
-            Color skyColor = dayNight.GetSkyColor();
-            GraphicsDevice.Clear(skyColor);
-
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
-
-            menus.DrawWorldCreation(spriteBatch, blankTexture, vpW, vpH);
+            menus.DrawWorldCreation(spriteBatch, blankTexture, circleTexture, vpW, vpH);
         }
 
         private void DrawPlayingFull(GameTime gameTime)
@@ -866,6 +970,7 @@ namespace Project_XNA
             showHitbox = debugShowHitbox;
             showParticles = debugParticlesVisible && particlesVisible;
 #endif
+            worldRenderer.SpawnEffects = currentState == GameState.Playing;
 
             worldRenderer.DrawWorld(spriteBatch, blankTexture, tileTextures,
                 grassTopTexture, circleTexture, crackTextures,
@@ -879,6 +984,7 @@ namespace Project_XNA
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
+            weather.DrawScreenOverlay(spriteBatch, blankTexture, vpW, vpH);
             inventoryUI.DrawHUD(spriteBatch, blankTexture, inventory, player.Health, player.MaxHealth, dayNight.TimeOfDay, vpW, vpH);
 
 #if DEBUG
@@ -902,7 +1008,7 @@ namespace Project_XNA
             MouseState mouse = Mouse.GetState();
 
             // DrawInventory handles its own dark overlay
-            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Mining.InteractionRange);
+            int station = world.GetNearbyStation(player.Bounds, (int)GameConfig.Interaction.InteractionRange);
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
             inventoryUI.DrawInventory(spriteBatch, blankTexture, mouse, inventory, vpW, vpH, station);
             spriteBatch.End();
@@ -926,10 +1032,7 @@ namespace Project_XNA
             if (previousState == GameState.Paused || previousState == GameState.Playing)
                 DrawPlayingFull(gameTime);
             else
-            {
-                Color skyColor = dayNight.GetSkyColor();
-                GraphicsDevice.Clear(skyColor);
-            }
+                DrawMainMenu(gameTime);
 
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
