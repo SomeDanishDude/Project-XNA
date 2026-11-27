@@ -1,0 +1,87 @@
+name: Build
+
+# Compiles the game on every pull request and on every push to Alpha, with the toolchain the project
+# targets: the C# 5 compiler of the .NET Framework 4 and the real XNA Framework 4.0 assemblies.
+# It runs build.ps1, the same script developers use locally, so CI and local builds cannot drift apart.
+
+on:
+  pull_request:
+  push:
+    branches: [Alpha]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile:
+    name: Compile (XNA 4.0, C# 5)
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    env:
+      # Microsoft XNA Framework Redistributable 4.0 Refresh. The file is pinned by hash and must also
+      # carry a valid Microsoft signature, so a changed or tampered download fails the job.
+      XNA_REDIST_URL: https://download.microsoft.com/download/A/C/2/AC2C903B-E6E8-42C2-9FD7-BEBAC362A930/xnafx40_redist.msi
+      XNA_REDIST_SHA256: e6c41d692ebcba854dad4b1c52bb7ddd05926bad3105595d6596b8bab01c25e7
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Install the XNA Framework 4.0 Redistributable
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+          $msi = Join-Path $env:RUNNER_TEMP 'xnafx40_redist.msi'
+          Invoke-WebRequest -Uri $env:XNA_REDIST_URL -OutFile $msi -UseBasicParsing
+
+          $hash = (Get-FileHash -LiteralPath $msi -Algorithm SHA256).Hash.ToLowerInvariant()
+          $signature = Get-AuthenticodeSignature -FilePath $msi
+          $signer = ''
+          if ($signature.SignerCertificate) { $signer = $signature.SignerCertificate.Subject }
+          Write-Host "SHA256:    $hash"
+          Write-Host "Signature: $($signature.Status), $signer"
+
+          if ($signature.Status -ne 'Valid' -or $signer -notmatch 'O=Microsoft Corporation') {
+            throw 'The XNA redistributable is not validly signed by Microsoft.'
+          }
+          if ($hash -ne $env:XNA_REDIST_SHA256) {
+            throw "Unexpected SHA256 for the XNA redistributable (expected $env:XNA_REDIST_SHA256)."
+          }
+
+          $log = Join-Path $env:RUNNER_TEMP 'xna-install.log'
+          $arguments = '/i "{0}" /quiet /norestart /l*v "{1}"' -f $msi, $log
+          $install = Start-Process -FilePath msiexec.exe -ArgumentList $arguments -Wait -PassThru
+          if ($install.ExitCode -ne 0 -and $install.ExitCode -ne 3010) {
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Tail 80 }
+            throw "msiexec failed with exit code $($install.ExitCode)."
+          }
+          Write-Host 'XNA Framework 4.0 installed.'
+
+      - name: Show compile errors on the changed lines
+        shell: powershell
+        run: Write-Host '::add-matcher::.github/csc-problem-matcher.json'
+
+      - name: Build Debug
+        shell: powershell
+        run: .\build.ps1 -Configuration Debug
+
+      - name: Build Release
+        shell: powershell
+        run: .\build.ps1 -Configuration Release
+
+      - name: Upload the Release build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Project-XNA-Release
+          path: Project XNA/Project XNA/bin/x86/Release/Project XNA.exe
+          if-no-files-found: error
+          retention-days: 14
