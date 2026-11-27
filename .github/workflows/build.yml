@@ -27,11 +27,11 @@ jobs:
       # Microsoft XNA Framework Redistributable 4.0 Refresh. The file is pinned by hash and must also
       # carry a valid Microsoft signature, so a changed or tampered download fails the job.
       XNA_REDIST_URL: https://download.microsoft.com/download/A/C/2/AC2C903B-E6E8-42C2-9FD7-BEBAC362A930/xnafx40_redist.msi
-      XNA_REDIST_SHA256: e6c41d692ebcba854dad4b1c52bb7ddd05926bad3105595d6596b8bab01c25e7
+      XNA_REDIST_SHA256: 47260420773a20443fb1e38a89b7f39c5237a80a842de598e6c8f7f90a3bbd6d
 
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install the XNA Framework 4.0 Redistributable
         shell: powershell
