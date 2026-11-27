@@ -36,6 +36,7 @@ namespace Project_XNA
         WorldRenderer worldRenderer;
         Inventory inventory;
         EnemySystem enemies;
+        AutosaveSystem autosave;
         List<ItemEntity> itemEntities = new List<ItemEntity>();
 
         // --- LIVING WORLD SYSTEMS ---
@@ -117,6 +118,7 @@ namespace Project_XNA
             playerRenderer = new PlayerRenderer();
             inventoryUI = new InventoryUI();
             enemies = new EnemySystem();
+            autosave = new AutosaveSystem();
 
             // Living-world systems that do not depend on a specific world
             sky = new SkyRenderer(12345);
@@ -145,6 +147,7 @@ namespace Project_XNA
             mist.Reset();
             ambient.Clear();
             feel.Reset();
+            autosave.Reset();
             cameraController.Reset(new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y));
             camera.Position = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
 
@@ -196,18 +199,27 @@ namespace Project_XNA
             inventoryUI = new InventoryUI();
             inventory = new Inventory(GameConfig.Inventory.TotalSlots, GameConfig.Inventory.HotbarSize);
             player.Health = player.MaxHealth;
+            dayNight.DayCount = 0;   // the menu backdrop runs the same clock, so it may have counted days already
 
             WireWorldSystems();
             worldInitialized = true;
         }
 
-        /// <summary>Loads the saved world; returns false (and leaves the menu state alone) if the save is missing, corrupt or from another version.</summary>
-        private bool LoadWorld()
+        /// <summary>
+        /// Loads the saved world. Anything other than Ok or OkFromBackup means nothing was loaded and the game state
+        /// is untouched; the status says why (missing, damaged, from a newer build, or the file could not be opened).
+        /// </summary>
+        private SaveLoadStatus LoadWorld()
         {
+            SaveLoadStatus status;
             SaveData data;
-            try { data = SaveManager.Load(); }
-            catch (Exception) { return false; }
-            if (data == null) return false;
+            try { data = SaveManager.Load(out status); }
+            catch (Exception e)
+            {
+                System.Diagnostics.Trace.WriteLine("Load failed: " + e);
+                return SaveLoadStatus.Unreadable;
+            }
+            if (data == null) return status;
 
             currentWorldSeed = data.WorldSeed;
 
@@ -237,6 +249,7 @@ namespace Project_XNA
             inventory.SelectedSlot = data.SelectedSlot;
 
             dayNight.TimeOfDay = data.TimeOfDay;
+            dayNight.DayCount = data.DayCount;
 
             lighting = new LightingEngine(world);
             lighting.RecomputeGlobalLighting();
@@ -272,7 +285,37 @@ namespace Project_XNA
 
             WireWorldSystems();
             worldInitialized = true;
-            return true;
+            return status;
+        }
+
+        /// <summary>
+        /// Blocking save of the running world (Save and Quit, closing the window). Throws when the disk refuses;
+        /// the previous save is then still in place.
+        /// </summary>
+        private void SaveWorldNow()
+        {
+            // Return held item to inventory before saving
+            if (!inventoryUI.HeldItem.IsEmpty)
+            {
+                inventory.AddItem(inventoryUI.HeldItem.ID, inventoryUI.HeldItem.StackCount);
+                inventoryUI.HeldItem = Item.Empty;
+            }
+            autosave.SaveNow(world, currentWorldSeed, player, inventory, dayNight, trees, itemEntities);
+        }
+
+        /// <summary>Closing the window or Alt+F4 saves the running world first, the same as Save and Quit.</summary>
+        protected override void OnExiting(object sender, EventArgs args)
+        {
+            if (worldInitialized)
+            {
+                try { SaveWorldNow(); }
+                catch (Exception e)
+                {
+                    // Nothing can be shown any more. The previous save and its backup are still on disk.
+                    System.Diagnostics.Trace.WriteLine("Save on exit failed: " + e);
+                }
+            }
+            base.OnExiting(sender, args);
         }
 
         protected override void LoadContent()
@@ -402,11 +445,24 @@ namespace Project_XNA
             int vpH = GraphicsDevice.Viewport.Height;
 
             MenuAction action = menus.UpdateMainMenu(dt, vpW, vpH, mouse, prevMouse);
+            if (action != MenuAction.None) menus.Notice = null;
+
             if (action == MenuAction.Continue)
             {
-                if (LoadWorld())
+                SaveLoadStatus status = LoadWorld();
+                if (status == SaveLoadStatus.Ok || status == SaveLoadStatus.OkFromBackup)
+                {
                     currentState = GameState.Playing;
-                // otherwise stay on the menu: the save was unreadable or from another version
+                    if (status == SaveLoadStatus.OkFromBackup)
+                        autosave.ShowNotice("SAVE WAS DAMAGED - BACKUP LOADED", true);
+                }
+                // Otherwise stay on the menu and say why
+                else if (status == SaveLoadStatus.NewerVersion)
+                    menus.Notice = "THIS SAVE WAS MADE BY A NEWER VERSION OF THE GAME";
+                else if (status == SaveLoadStatus.Unreadable)
+                    menus.Notice = "THE SAVE FILE COULD NOT BE OPENED. TRY AGAIN";
+                else if (status == SaveLoadStatus.Damaged)
+                    menus.Notice = "THE SAVE FILE IS DAMAGED AND COULD NOT BE LOADED";
             }
             else if (action == MenuAction.CreateWorld) currentState = GameState.WorldCreation;
             else if (action == MenuAction.Settings)
@@ -441,7 +497,11 @@ namespace Project_XNA
             int vpH = GraphicsDevice.Viewport.Height;
 
             MenuAction action = menus.UpdatePaused(vpW, vpH, mouse, prevMouse, keyboard, prevKeyboard);
-            if (action == MenuAction.Resume) currentState = GameState.Playing;
+            if (action == MenuAction.Resume)
+            {
+                menus.Notice = null;
+                currentState = GameState.Playing;
+            }
             else if (action == MenuAction.Settings)
             {
                 previousState = GameState.Paused;
@@ -449,16 +509,19 @@ namespace Project_XNA
             }
             else if (action == MenuAction.SaveAndQuit)
             {
-                // Return held item to inventory before saving
-                if (!inventoryUI.HeldItem.IsEmpty)
+                try
                 {
-                    inventory.AddItem(inventoryUI.HeldItem.ID, inventoryUI.HeldItem.StackCount);
-                    inventoryUI.HeldItem = Item.Empty;
+                    SaveWorldNow();
+                    menus.Notice = null;
+                    worldInitialized = false;
+                    currentState = GameState.MainMenu;
                 }
-                SaveManager.Save(world, currentWorldSeed, player, inventory,
-                    dayNight, trees, itemEntities);
-                worldInitialized = false;
-                currentState = GameState.MainMenu;
+                catch (Exception e)
+                {
+                    // Stay in the pause menu: going back to the title now would throw the session away without a word.
+                    System.Diagnostics.Trace.WriteLine("Save failed: " + e);
+                    menus.Notice = "SAVE FAILED. THE WORLD WAS NOT SAVED";
+                }
             }
         }
 
@@ -494,6 +557,7 @@ namespace Project_XNA
             // --- STATE TRANSITIONS ---
             if (keyboard.IsKeyDown(Keys.Escape) && !prevKeyboard.IsKeyDown(Keys.Escape))
             {
+                menus.Notice = null;
                 currentState = GameState.Paused;
                 return;
             }
@@ -507,6 +571,9 @@ namespace Project_XNA
             int tileSize = world.TileSize;
             int vpW = GraphicsDevice.Viewport.Width;
             int vpH = GraphicsDevice.Viewport.Height;
+
+            // --- AUTOSAVE ---
+            autosave.Update(dt, world, currentWorldSeed, player, inventory, dayNight, trees, itemEntities);
 
             // --- DAY/NIGHT CYCLE & WEATHER ---
             float timeMultiplier = 1f;
@@ -982,6 +1049,7 @@ namespace Project_XNA
             spriteBatch.Begin(SpriteSortMode.Deferred, BlendState.AlphaBlend);
             weather.DrawScreenOverlay(spriteBatch, blankTexture, vpW, vpH);
             inventoryUI.DrawHUD(spriteBatch, blankTexture, inventory, player.Health, player.MaxHealth, dayNight.TimeOfDay, vpW, vpH);
+            autosave.DrawNotice(spriteBatch, blankTexture, vpW);
 
 #if DEBUG
             if (debugOverlayVisible)

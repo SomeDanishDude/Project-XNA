@@ -10,7 +10,7 @@ namespace Project_XNA
     {
         public float TimeOfDay = GameConfig.DayNight.DayStart;
         public float FullCycleSeconds = GameConfig.DayNight.FullCycleSeconds;
-        /// <summary>Number of completed day cycles since the world started (transient; drives the moon phase).</summary>
+        /// <summary>Number of completed day cycles since the world started (saved with the world; drives the moon phase).</summary>
         public int DayCount = 0;
 
         // --- SKY PALETTE KEYS ---
