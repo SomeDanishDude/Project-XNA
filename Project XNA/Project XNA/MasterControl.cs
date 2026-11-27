@@ -163,7 +163,10 @@ namespace Project_XNA
 
         private void StartNewWorld(int width, int height)
         {
-            currentWorldSeed = Math.Abs(DateTime.Now.Millisecond.GetHashCode());
+            // Fold the 64-bit clock into a 30-bit seed (DateTime.Now.Millisecond alone only has 1000 values).
+            // 30 bits keep it non-negative with headroom for the "seed + N" offsets other systems derive from it.
+            long ticks = DateTime.Now.Ticks;
+            currentWorldSeed = unchecked((int)(ticks ^ (ticks >> 32))) & 0x3FFFFFFF;
 
             world.Initialize(width, height);
             worldGen = new WorldGenerator();
@@ -590,10 +593,10 @@ namespace Project_XNA
                 }
                 player.Respawn(world.TileSize);
                 enemies.Clear();
+                // The spawn point can be a long way off: cut to it instead of letting the smooth follow sweep across the world.
+                cameraController.Reset(new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y));
             }
 
-            // --- CAMERA ---
-            camera.Position = new Vector2(player.Bounds.Center.X, player.Bounds.Center.Y);
             // --- CAMERA (smooth follow, look-ahead, dip, shake) ---
             cameraController.Update(camera, player, mouse, GraphicsDevice.Viewport, world, dt);
 
@@ -692,13 +695,12 @@ namespace Project_XNA
                 mining.MiningCooldown -= dt;
 
             // --- INTERACTION ---
-            int vpW = GraphicsDevice.Viewport.Width;
-            int vpH = GraphicsDevice.Viewport.Height;
+            bool mouseOverHud = inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH);
 
             // --- MELEE COMBAT (left-click on enemy takes priority over mining) ---
             bool meleeHit = false;
             if (mouse.LeftButton == ButtonState.Pressed
-                && !inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH)
+                && !mouseOverHud
                 && player.MeleeCooldown <= 0f)
             {
                 Enemy hovered = enemies.GetEnemyAtPoint(mouseWorldPos, GameConfig.PlayerConfig.MeleeRange);
@@ -720,10 +722,8 @@ namespace Project_XNA
                 }
             }
 
-            if (!meleeHit && targetInRange && !inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH))
-            bool mouseOverHud = inventoryUI.IsMouseOverHUD(mouse, inventory, vpW, vpH);
             bool mouseHeldOnBlock = false;
-            if (targetInRange && !mouseOverHud)
+            if (!meleeHit && targetInRange && !mouseOverHud)
             {
                 if (mouse.LeftButton == ButtonState.Pressed)
                 {
@@ -893,10 +893,6 @@ namespace Project_XNA
             enemies.Update(dt, world, player, particles);
             enemies.TrySpawn(dt, world, player, camera, vpW, vpH, dayNight);
 
-            // --- ATMOSPHERE ---
-            atmosphere.Update(dt);
-            atmosphere.UpdateClouds(dt, world.Width, world.TileSize);
-            particles.Update(dt, atmosphere.WindSpeed);
             // --- ATMOSPHERE, WEATHER, AMBIENT LIFE ---
             Vector2 halfView = camera.GetHalfViewSize(GraphicsDevice.Viewport);
             int visStartX, visStartY, visEndX, visEndY;
