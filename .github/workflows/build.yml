@@ -79,7 +79,7 @@ jobs:
         run: .\build.ps1 -Configuration Release
 
       - name: Upload the Release build
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Project-XNA-Release
           path: Project XNA/Project XNA/bin/x86/Release/Project XNA.exe
