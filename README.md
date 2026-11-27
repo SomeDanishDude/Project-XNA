@@ -19,7 +19,7 @@ A **Terraria-inspired 2D sandbox game** built from scratch with C# and Microsoft
 - **Living Ecology** — Grass heals dug pits, meadows bloom and wilt, felled canopies decay leaf by leaf, acorns fall and sprout, vines grow from ledges, glowing fungus colonises caves, ceilings drip
 - **Game Feel** — A breathing, blinking, leaning character with landing squash, footstep dust, grass that parts around you, a mining swing toward the cursor, chips and bouncing debris, a smooth look-ahead camera with landing dips and shake, flickering torch light with warm halos
 - **Particle Effects** — Pooled particles with gravity/wind scaling and tile collision for debris, dust, leaves, pollen, sparks and smoke
-- **Save/Load System** — GZip-compressed binary saves preserving world state, player, inventory, and all entities
+- **Save/Load System** — GZip-compressed binary saves preserving world state, player, inventory, and all entities. The game autosaves every 5 minutes and when the window is closed, keeps the previous save as a backup, and falls back to it if a save is damaged
 - **Settings Menu** — In-game settings for camera zoom and particle effects
 - **Player Physics** — Gravity, acceleration, jumping, and tile-based collision detection
 - **Enemies & Combat** — Slimes spawn on the surface at night, hop toward you and hurt on contact; strike them with a left click, with knockback, invincibility frames, slow health regeneration and respawn at the world spawn
@@ -131,6 +131,7 @@ Project-XNA/
     │   ├── CraftingSystem.cs    # Recipe-based crafting
     │   ├── LightingEngine.cs    # Dynamic per-tile lighting
     │   ├── SaveManager.cs       # Save/load system
+    │   ├── AutosaveSystem.cs    # Autosave on a worker thread
     │   ├── SkyRenderer.cs       # Sky, clouds, celestial bodies, treeline
     │   ├── WeatherSystem.cs     # Weather cycle, rain, lightning
     │   ├── CreatureSystem*.cs   # Ambient fauna
@@ -152,7 +153,7 @@ The game follows a modular architecture with clear separation of concerns:
 - **MasterControl** — Central XNA game class orchestrating all subsystems via a state machine
 - **BlockRegistry** — Data-driven block/item metadata with named `BlockID` constants (no magic numbers)
 - **GameConfig** — Centralized constants for physics, mining, lighting, and all tunable parameters
-- **SaveManager** — Binary serialization with GZip compression for efficient save files
+- **SaveManager** — Binary serialization with GZip compression; every save goes to a temp file first and is swapped in, with the previous save kept as a backup
 
 See [CLAUDE.md](CLAUDE.md) for detailed architecture documentation.
 
