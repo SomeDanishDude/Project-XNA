@@ -18,7 +18,11 @@ Project-XNA/
 ├── CLAUDE.md                          # This file
 ├── README.md                          # Project README
 ├── Project XNA.sln                    # Visual Studio 2010 solution
+├── build.ps1                          # Builds the game with csc.exe (no XNA Game Studio needed); also what CI runs
 ├── generate_sprites.ps1               # PowerShell script to generate tile sprites
+├── .github/
+│   ├── workflows/build.yml            # CI: compiles Debug + Release on every PR and push to Alpha
+│   └── csc-problem-matcher.json       # Turns compiler errors into annotations on the PR diff
 └── Project XNA/
     ├── Project XNA/                   # Main game project (C# source)
     │   ├── Properties/
@@ -103,7 +107,19 @@ msbuild "Project XNA.sln" /p:Configuration=Release /p:Platform=x86
 
 ### Without XNA Game Studio (fallback)
 
-If the XNA Game Studio MSBuild targets are not installed (MSB4226 on `Microsoft.Xna.GameStudio.targets`), the game still compiles with the plain C# 5 compiler against the XNA 4.0 assemblies in the GAC. Build a response file listing `-target:winexe -platform:x86 -define:DEBUG;TRACE;WINDOWS`, `-r:` entries for `Microsoft.Xna.Framework.dll`, `Microsoft.Xna.Framework.Game.dll` and `Microsoft.Xna.Framework.Graphics.dll` from `C:\Windows\Microsoft.NET\assembly\GAC_32\...\v4.0_4.0.0.0__842cf8be1de50553\`, plus every `<Compile Include>` from the csproj, then run `C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe @build.rsp`. The exe runs without the Content folder (textures fall back to procedural drawing).
+If the XNA Game Studio MSBuild targets are not installed (MSB4226 on `Microsoft.Xna.GameStudio.targets`), the game still compiles with the plain C# 5 compiler against the XNA 4.0 assemblies in the GAC. Only the XNA Framework Redistributable 4.0 has to be installed. `build.ps1` in the repository root does this:
+
+```powershell
+.\build.ps1                          # Debug
+.\build.ps1 -Configuration Release
+powershell -ExecutionPolicy Bypass -File build.ps1   # if the execution policy blocks scripts
+```
+
+The script reads every `<Compile Include>` from `Project XNA.csproj` (so the project file stays the single list of sources), finds `Microsoft.Xna.Framework.dll`, `Microsoft.Xna.Framework.Game.dll` and `Microsoft.Xna.Framework.Graphics.dll` in the GAC (or under `-XnaPath <folder>`), writes a response file to `obj\x86\<Configuration>\csc.rsp` and runs `C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe` with the same defines and optimisation settings as the project file. It does not build the content project. The exe runs without the Content folder (textures fall back to procedural drawing).
+
+### Continuous Integration
+
+`.github/workflows/build.yml` runs on every pull request and on every push to `Alpha`. It installs the XNA Framework Redistributable 4.0 on a Windows runner (pinned by SHA-256 and checked for a valid Microsoft signature), then runs `build.ps1` for Debug and Release with Windows PowerShell 5.1 and uploads the Release exe as an artifact. Because it uses the real C# 5 compiler, it also enforces the language-level rule below. A red check means the branch does not compile: fix it before merging.
 
 ### Output Locations
 
@@ -200,7 +216,7 @@ Uses **conventional commits**:
 
 - **Primary branch:** `Alpha` (main development branch)
 - **No test suite** — No unit tests or test framework configured
-- **No CI/CD** — No GitHub Actions, Azure Pipelines, or other CI configured
+- **CI** — GitHub Actions compiles Debug and Release on every PR and push to `Alpha` (see Continuous Integration above). It only compiles: the game is never run in CI, so behaviour still needs a manual playtest
 - **No linting/formatting** — No `.editorconfig`, StyleCop, or analyzer configuration
 - **Content pipeline:** Textures are compiled from PNG → XNB via XNA Content Pipeline (TextureImporter/TextureProcessor)
 - **Structure:** the codebase was split from a monolithic `Game1.cs` into ~50 focused files (living-world overhaul, September 2026) — maintain this modular structure

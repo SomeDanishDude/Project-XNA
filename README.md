@@ -1,5 +1,7 @@
 # Project XNA
 
+[![Build](https://github.com/SomeDanishDude/Project-XNA/actions/workflows/build.yml/badge.svg?branch=Alpha)](https://github.com/SomeDanishDude/Project-XNA/actions/workflows/build.yml)
+
 A **Terraria-inspired 2D sandbox game** built from scratch with C# and Microsoft XNA Framework 4.0. Explore procedurally generated worlds, mine resources, craft items, and build — all rendered with retro 16x16 pixel-art tiles.
 
 ## Features
@@ -44,7 +46,16 @@ A **Terraria-inspired 2D sandbox game** built from scratch with C# and Microsoft
 
 ### Building
 
-If the XNA Game Studio MSBuild targets are missing on your machine, see the "Without XNA Game Studio" fallback in [CLAUDE.md](CLAUDE.md): the game compiles with the stock C# compiler against the XNA 4.0 assemblies in the GAC and runs without the content folder.
+The quickest way needs only the [XNA Framework Redistributable 4.0](https://www.microsoft.com/en-us/download/details.aspx?id=20914), not XNA Game Studio. From the repository root:
+
+```powershell
+.\build.ps1                          # Debug
+.\build.ps1 -Configuration Release
+```
+
+`build.ps1` compiles the sources listed in the project file with the C# compiler that ships with the .NET Framework. The game runs without the content folder (textures fall back to procedural drawing). Every pull request and every push to `Alpha` is compiled the same way by GitHub Actions.
+
+With Visual Studio 2010 and XNA Game Studio 4.0 installed you can also build the solution with MSBuild:
 
 ```bash
 # Debug build
@@ -107,6 +118,7 @@ Project XNA/Project XNA/bin/x86/Debug/Project XNA.exe
 ```
 Project-XNA/
 ├── Project XNA.sln              # Visual Studio solution
+├── build.ps1                    # Builds the game without XNA Game Studio
 ├── generate_sprites.ps1         # Procedural tile sprite generator
 └── Project XNA/
     ├── Project XNA/             # Game source code (~50 C# files)
