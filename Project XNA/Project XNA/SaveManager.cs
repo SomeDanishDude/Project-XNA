@@ -213,8 +213,8 @@ namespace Project_XNA
 
         /// <summary>
         /// Writes the tile grid as (run length, tile ID) pairs. Sky, dirt and stone form long vertical runs, so a world
-        /// of millions of tiles shrinks to a few megabytes before GZip even sees it, which is what keeps an autosave
-        /// down to a few milliseconds on the game thread.
+        /// of millions of tiles shrinks to a few megabytes before GZip even sees it. That keeps the game-thread part of
+        /// an autosave to a frame or two, even for the largest world.
         /// </summary>
         private static void WriteTilesRle(BinaryWriter w, int[,] tiles, int width, int height)
         {

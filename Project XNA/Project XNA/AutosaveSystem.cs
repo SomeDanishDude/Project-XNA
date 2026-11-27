@@ -8,8 +8,9 @@ namespace Project_XNA
 {
     /// <summary>
     /// Saves the world every few minutes without stalling the game loop. The game thread serializes the world into a
-    /// byte buffer (a few milliseconds), and a worker thread compresses that buffer and swaps it onto the disk (the
-    /// slow, unpredictable part). Also owns the small "GAME SAVED" / "AUTOSAVE FAILED" notice under the clock.
+    /// byte buffer (a frame or two for the largest world), and a worker thread compresses that buffer and swaps it
+    /// onto the disk (the slow, unpredictable part). Also owns the small "GAME SAVED" / "AUTOSAVE FAILED" notice
+    /// under the clock.
     /// </summary>
     public class AutosaveSystem
     {
