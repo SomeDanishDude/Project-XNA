@@ -20,6 +20,7 @@ A **Terraria-inspired 2D sandbox game** built from scratch with C# and Microsoft
 - **Save/Load System** — GZip-compressed binary saves preserving world state, player, inventory, and all entities
 - **Settings Menu** — In-game settings for camera zoom and particle effects
 - **Player Physics** — Gravity, acceleration, jumping, and tile-based collision detection
+- **Enemies & Combat** — Slimes spawn on the surface at night, hop toward you and hurt on contact; strike them with a left click, with knockback, invincibility frames, slow health regeneration and respawn at the world spawn
 
 ## Tech Stack
 
@@ -68,6 +69,7 @@ Project XNA/Project XNA/bin/x86/Debug/Project XNA.exe
 | Move Right | `D` / `Right Arrow` |
 | Jump | `W` / `Up Arrow` / `Space` |
 | Mine Block | `Left Click` (hold) |
+| Attack Enemy | `Left Click` on a nearby enemy |
 | Place Block | `Right Click` |
 | Open Inventory | `I` |
 | Hotbar Selection | `1` - `0` |

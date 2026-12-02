@@ -41,6 +41,7 @@ Project-XNA/
     │   ├── Recipe.cs                  # Crafting recipe definition
     │   ├── CraftingSystem.cs          # Crafting logic
     │   ├── MiningSystem.cs            # Block mining with durability
+    │   ├── EnemySystem.cs             # Hostile mobs: slime AI, contact damage, melee hits, night spawns
     │   ├── TreeSystem.cs              # Procedural tree generation
     │   ├── LightingEngine.cs          # Dynamic per-tile lighting
     │   ├── DayNightCycle.cs           # Time and light cycle
@@ -141,6 +142,7 @@ The `GameState` enum controls game flow:
 | **Inventory & Items** | `Inventory.cs`, `InventoryUI.cs`, `Item.cs`, `ItemEntity.cs` | 50-slot inventory, item stacking (max 999) |
 | **Crafting** | `CraftingSystem.cs`, `Recipe.cs` | Recipe-based crafting with workbench |
 | **Mining** | `MiningSystem.cs` | Block destruction with durability |
+| **Combat** | `EnemySystem.cs`, `Player.cs` | Slimes that spawn off-screen on dark grass/dirt at night, hop AI, contact damage with invincibility frames and knockback, melee on left click, health regen, respawn |
 | **Environment** | `DayNightCycle.cs`, `LightingEngine.cs`, `TreeSystem.cs`, `ParticleSystem.cs` | Lighting (15 levels), day/night, trees, particles |
 | **UI** | `MenuScreens.cs`, `InventoryUI.cs` | Menus, settings, HUD, inventory screen |
 | **Persistence** | `SaveManager.cs` | GZip-compressed binary save/load for world, player, inventory |

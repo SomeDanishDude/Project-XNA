@@ -301,9 +301,10 @@ namespace Project_XNA
                 }
                 if (surfaceY < 1) continue;
 
-                // Require dirt/grass surface (not stone, not torch-lit area)
+                // Require dirt/grass surface (not stone, not torch-lit area).
+                // Natural ground is topped with Grass; bare Dirt only shows where the player has dug.
                 int surfaceTile = world.GetTile(tileX, surfaceY);
-                if (surfaceTile != BlockID.Dirt) continue;
+                if (surfaceTile != BlockID.Dirt && surfaceTile != BlockID.Grass) continue;
 
                 // Need 2 tiles of empty space above
                 if (world.IsTileSolidAt(tileX, surfaceY - 1)) continue;

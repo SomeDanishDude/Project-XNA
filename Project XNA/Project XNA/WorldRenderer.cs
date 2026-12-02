@@ -311,7 +311,11 @@ namespace Project_XNA
                 }
             }
 
-            // Draw the player (flicker during invincibility frames)
+            // --- ENTITIES ---
+            playerRenderer.DrawShadow(sb, circleTexture, player, world, timeOfDay);
+            if (Creatures != null) Creatures.DrawWorld(sb, blankTexture);
+
+            // The player blinks on alternate 1/20 s slices while the post-hit invincibility lasts
             bool drawPlayer = true;
             if (player.InvincibilityTimer > 0f)
             {
@@ -319,11 +323,7 @@ namespace Project_XNA
                 if ((flick & 1) == 0) drawPlayer = false;
             }
             if (drawPlayer)
-                playerRenderer.Draw(sb, blankTexture, player);
-            // --- ENTITIES ---
-            playerRenderer.DrawShadow(sb, circleTexture, player, world, timeOfDay);
-            if (Creatures != null) Creatures.DrawWorld(sb, blankTexture);
-            playerRenderer.Draw(sb, blankTexture, player, Feel, atmo.WindSpeed, globalTime);
+                playerRenderer.Draw(sb, blankTexture, player, Feel, atmo.WindSpeed, globalTime);
 #if DEBUG
             if (debugShowHitbox)
                 sb.Draw(blankTexture, player.Bounds, Color.Red * 0.4f);
@@ -344,8 +344,6 @@ namespace Project_XNA
 #endif
             }
 
-            // Draw item entities
-            for (int i = 0; i < itemEntities.Count; i++)
             // --- EFFECTS ---
             if (debugParticlesVisible)
             {
