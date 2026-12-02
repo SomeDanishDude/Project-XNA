@@ -23,6 +23,13 @@ namespace Project_XNA
         public int HoveredButton = -1;
         public int SelectedWorldSize = 0;
 
+        /// <summary>One line shown on the main menu and the pause menu when a save or load went wrong; null hides it.</summary>
+        public string Notice;
+
+        // Create-world screen: a saved world is only replaced after a second, explicit click
+        private bool confirmReplace;
+        private float confirmReplaceDelay;
+
         private DayNightCycle dayNightCycle;
         private Atmosphere atmosphere;
         private SkyRenderer sky;
@@ -164,7 +171,21 @@ namespace Project_XNA
                 PixelFont.DrawText(spriteBatch, blankTexture, btnLabels[i], textX, textY, textScale, Color.White, Color.Black);
             }
 
+            DrawNoticeLine(spriteBatch, blankTexture, Notice, vpW, (int)(vpH * 0.38f));
+
             spriteBatch.End();
+        }
+
+        /// <summary>A centred warning line on a dark strip. Drops to the small font when the window is too narrow.</summary>
+        private void DrawNoticeLine(SpriteBatch sb, Texture2D tex, string text, int vpW, int y)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+
+            int scale = PixelFont.MeasureText(text, 2) <= vpW - 40 ? 2 : 1;
+            int textW = PixelFont.MeasureText(text, scale);
+            int x = (vpW - textW) / 2;
+            sb.Draw(tex, new Rectangle(x - 8, y - 6, textW + 16, PixelFont.CharH * scale + 12), new Color(0, 0, 0, 170));
+            PixelFont.DrawText(sb, tex, text, x, y, scale, new Color(255, 190, 90), Color.Black);
         }
 
         // ===== WORLD CREATION =====
@@ -172,9 +193,11 @@ namespace Project_XNA
         public MenuAction UpdateWorldCreation(float dt, int vpW, int vpH, MouseState mouse, MouseState prevMouse, KeyboardState keyboard, KeyboardState prevKeyboard)
         {
             UpdateBackdrop(dt);
+            if (confirmReplaceDelay > 0f) confirmReplaceDelay -= dt;
 
             if (keyboard.IsKeyDown(Keys.Escape) && !prevKeyboard.IsKeyDown(Keys.Escape))
             {
+                confirmReplace = false;
                 return MenuAction.Back;
             }
 
@@ -197,9 +220,26 @@ namespace Project_XNA
                 if (HoveredButton >= 0 && HoveredButton < 3)
                     SelectedWorldSize = HoveredButton;
                 else if (HoveredButton == 3)
-                    return MenuAction.CreateWorld;
+                {
+                    // The game has one save slot, so a new world replaces the saved one at its first save.
+                    // The first click only arms the button; the short delay keeps a double-click from confirming.
+                    bool mustConfirm = SaveManager.SaveExists();
+                    if (mustConfirm && !confirmReplace)
+                    {
+                        confirmReplace = true;
+                        confirmReplaceDelay = GameConfig.Saving.ReplaceConfirmDelaySeconds;
+                    }
+                    else if (!mustConfirm || confirmReplaceDelay <= 0f)
+                    {
+                        confirmReplace = false;
+                        return MenuAction.CreateWorld;
+                    }
+                }
                 else if (HoveredButton == 4)
+                {
+                    confirmReplace = false;
                     return MenuAction.Back;
+                }
             }
 
             return MenuAction.None;
@@ -222,6 +262,12 @@ namespace Project_XNA
             string title = "CREATE WORLD";
             int titleW = PixelFont.MeasureText(title, 3);
             PixelFont.DrawText(spriteBatch, blankTexture, title, (vpW - titleW) / 2, (int)(vpH * 0.15f), 3, Color.White, Color.Black);
+
+            // Warning while a saved world would be replaced
+            if (confirmReplace)
+                DrawNoticeLine(spriteBatch, blankTexture, "CLICK REPLACE WORLD TO CONFIRM. THE SAVED WORLD WILL BE LOST", vpW, (int)(vpH * 0.15f) + 44);
+            else if (SaveManager.SaveExists())
+                DrawNoticeLine(spriteBatch, blankTexture, "A SAVED WORLD ALREADY EXISTS. A NEW WORLD WILL REPLACE IT", vpW, (int)(vpH * 0.15f) + 44);
 
             // Size buttons
             string[] sizeLabels = new string[] { "SMALL 4200X1200", "MEDIUM 6400X1800", "LARGE 8400X2400" };
@@ -248,13 +294,19 @@ namespace Project_XNA
             }
 
             // Create + Back buttons
-            string[] actionLabels = new string[] { "CREATE", "BACK" };
+            string[] actionLabels = new string[] { confirmReplace ? "REPLACE WORLD" : "CREATE", "BACK" };
             for (int i = 0; i < 2; i++)
             {
                 int by = sizeStartY + 3 * btnGap + 20 + i * btnGap;
                 bool hovered = (HoveredButton == i + 3);
                 Color bgColor = hovered ? new Color(60, 60, 100, 220) : new Color(30, 30, 60, 200);
                 Color borderColor = hovered ? Color.Yellow : new Color(120, 120, 120, 200);
+                if (i == 0 && confirmReplace)
+                {
+                    // The armed button looks different from the plain CREATE it replaced
+                    bgColor = hovered ? new Color(130, 60, 30, 230) : new Color(95, 45, 25, 220);
+                    borderColor = new Color(255, 190, 90);
+                }
 
                 spriteBatch.Draw(blankTexture, new Rectangle(btnX, by, btnW, btnH), bgColor);
                 spriteBatch.Draw(blankTexture, new Rectangle(btnX, by, btnW, 2), borderColor);
@@ -337,6 +389,8 @@ namespace Project_XNA
                 int textW = PixelFont.MeasureText(btnLabels[i], textScale);
                 PixelFont.DrawText(spriteBatch, blankTexture, btnLabels[i], btnX + (btnW - textW) / 2, by + (btnH - PixelFont.CharH * textScale) / 2, textScale, Color.White, Color.Black);
             }
+
+            DrawNoticeLine(spriteBatch, blankTexture, Notice, vpW, (int)(vpH * 0.36f));
 
             spriteBatch.End();
         }

@@ -140,6 +140,7 @@
     <Compile Include="TileVariant.cs" />
     <Compile Include="DrawUtil.cs" />
     <Compile Include="AmbientParticleSystem.cs" />
+    <Compile Include="AutosaveSystem.cs" />
     <Compile Include="CameraController.cs" />
     <Compile Include="CreatureRenderer.cs" />
     <Compile Include="CreatureSystem.Bats.cs" />
@@ -154,6 +155,7 @@
     <Compile Include="GameConfig.Ecology.cs" />
     <Compile Include="GameConfig.Fauna.cs" />
     <Compile Include="GameConfig.Feel.cs" />
+    <Compile Include="GameConfig.Saving.cs" />
     <Compile Include="GameConfig.Sky.cs" />
     <Compile Include="GameConfig.Weather.cs" />
     <Compile Include="GroundMist.cs" />

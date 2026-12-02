@@ -56,7 +56,8 @@ Project-XNA/
     │   ├── NoiseGenerator.cs          # Perlin noise for terrain
     │   ├── PixelFont.cs               # Custom pixel font rendering
     │   ├── MenuScreens.cs             # Main menu, settings, and UI screens
-    │   ├── SaveManager.cs             # GZip binary save/load system
+    │   ├── SaveManager.cs             # GZip binary save/load: temp file + swap, backup, damage checks
+    │   ├── AutosaveSystem.cs          # Periodic save on a worker thread, save notice under the clock
     │   ├── TileVariant.cs             # Position-hash tile variation (shade, leaf tints)
     │   ├── DrawUtil.cs                # Line / circle / ellipse SpriteBatch helpers
     │   ├── SkyRenderer.cs             # Gradient sky, sun/moon, stars, clouds, god rays, treeline
@@ -161,7 +162,7 @@ The `GameState` enum controls game flow:
 | **Combat** | `EnemySystem.cs`, `Player.cs` | Slimes that spawn off-screen on dark grass/dirt at night, hop AI, contact damage with invincibility frames and knockback, melee on left click, health regen, respawn |
 | **Environment** | `DayNightCycle.cs`, `LightingEngine.cs`, `TreeSystem.cs`, `ParticleSystem.cs` | Lighting (15 levels), day/night, trees, particles |
 | **UI** | `MenuScreens.cs`, `InventoryUI.cs` | Menus, settings, HUD, inventory screen |
-| **Persistence** | `SaveManager.cs` | GZip-compressed binary save/load for world, player, inventory |
+| **Persistence** | `SaveManager.cs`, `AutosaveSystem.cs` | GZip-compressed binary save/load for world, player, inventory; autosave every 5 minutes, save on window close, backup of the previous save |
 | **Sky & Weather** | `SkyRenderer.cs`, `WeatherSystem.cs`, `GroundMist.cs`, `Atmosphere.cs` | Gradient sky, celestial bodies, clouds + shadows, wind gust field, weather cycle, lightning, mist |
 | **Fauna** | `CreatureSystem*.cs`, `CreatureRenderer.cs` | 48-slot creature pool around the camera: butterflies, fireflies, birds, rabbits, grasshoppers, worms, bats, sky flocks |
 | **Ecology** | `EcologySystem.cs`, `FloraRenderer.cs`, `TileVariant.cs` | Random ticks near the player (grass spread, blooms, canopy decay, acorns, vines, fungus), decor rendering, backwall |
@@ -221,7 +222,9 @@ Uses **conventional commits**:
 - **Content pipeline:** Textures are compiled from PNG → XNB via XNA Content Pipeline (TextureImporter/TextureProcessor)
 - **Structure:** the codebase was split from a monolithic `Game1.cs` into ~50 focused files (living-world overhaul, September 2026) — maintain this modular structure
 - **Block IDs:** All block/item IDs are defined as named constants in `BlockID` static class — never use raw integer IDs
-- **Save format:** GZip-compressed binary via `SaveManager` — saves to `Saves/world.sav` next to the exe (SaveVersion 1; the living-world systems are transient and rebuild on load, legacy dirt surfaces are converted to Grass by `EcologySystem.GreenExposedSurface`)
+- **Save format:** GZip-compressed binary via `SaveManager` — saves to `Saves/world.sav` next to the exe (SaveVersion 2: run-length encoded tiles, day count, end marker; version 1 files still load; the living-world systems are transient and rebuild on load, legacy dirt surfaces are converted to Grass by `EcologySystem.GreenExposedSurface`). A new field means a new SaveVersion plus a `version >= N` branch in `SaveManager.ReadBody`, so older saves keep loading
+- **Save safety:** a save is written to `world.sav.tmp`, flushed and swapped in, and the save it replaces stays as `world.sav.bak`. `SaveManager.Load` returns a `SaveLoadStatus`: a damaged save falls back to the backup (the damaged file moves to `world.damaged.sav`), while a save from a newer build or a locked file is reported and left alone. The game has one save slot, so the create-world screen asks for a second click before a new world may replace a saved one
+- **Autosave:** `AutosaveSystem` saves every `GameConfig.Saving.AutosaveIntervalSeconds` of play. `SaveManager.Serialize` runs on the game thread and only reads state; `SaveManager.WriteToDisk` runs on a worker thread and only touches the returned buffer. Keep that split: never read game state from the worker. Save and Quit and closing the window (`MasterControl.OnExiting`) save through `AutosaveSystem.SaveNow`, which waits for a running autosave first
 - **Language level:** the code must compile with the C# 5 compiler (VS2010/XNA era): no string interpolation, null-conditional operators, expression-bodied members, `nameof`, tuples, `out var` or pattern matching
 - **Living-world wiring:** `MasterControl.WireWorldSystems()` creates the per-world systems and plugs them into `WorldRenderer`'s public fields; `WorldRenderer.DrawWorld` is a fixed layer order (sky, weather sky, treeline, backwall, flora, tiles/darkness, shadow, creatures, player, items, ambient, mist, particles, ecology effects, rain, cursor, additive glow)
 - **Tunables:** each module keeps its constants in `GameConfig.<Module>.cs` (`GameConfig` is `partial`); default camera zoom is 2x
