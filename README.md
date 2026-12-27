@@ -1,6 +1,6 @@
 # Project XNA
 
-ARCHIVED - Not much interesting Project.
+ARCHIVED - Not much interesting Project also Old.
 
 A **Terraria-inspired 2D sandbox game** built from scratch with C# and Microsoft XNA Framework 4.0. Explore procedurally generated worlds, mine resources, craft items, and build — all rendered with retro 16x16 pixel-art tiles.
 
